@@ -9,6 +9,7 @@ import { formatDuration } from '@/utils/format'
 import { NEUTRAL_COLOR, createColorScale } from '@/utils/runColorScale'
 import { type GroupDef, setGroupRuns, toggleGroupRun } from './groupUtils'
 import { RUN_SLOTS } from './constants'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 // ── Props ────────────────────────────────────────────────────────
 
@@ -283,7 +284,7 @@ function GroupCard({
 
         {group.client && (
           <img
-            src={`/img/clients/${group.client}.jpg`}
+            src={getClientLogoUrl(group.client)}
             alt={group.client}
             className="size-6 rounded-full object-cover"
           />

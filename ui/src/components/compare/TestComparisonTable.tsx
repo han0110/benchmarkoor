@@ -10,6 +10,7 @@ import { compareOptional } from '@/components/run-detail/block-logs-dashboard/ho
 import { formatDuration } from '@/utils/format'
 import { type CompareRun, type LabelMode, RUN_SLOTS, formatRunLabel } from './constants'
 import { isRejectedOnly, payloadTimeNs } from './compareMetrics'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 interface TestComparisonTableProps {
   runs: CompareRun[]
@@ -362,7 +363,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
                     : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600',
                 )}
               >
-                <img src={`/img/clients/${run.config.instance.client}.jpg`} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
+                <img src={getClientLogoUrl(run.config.instance.client)} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
                 {formatRunLabel(slot, run, labelMode)}
               </button>
             )
@@ -394,7 +395,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
                     )}
                   >
                     <div className="flex flex-col items-end gap-1" title={formatRunLabel(slot, run, labelMode)}>
-                      <img src={`/img/clients/${run.config.instance.client}.jpg`} alt={run.config.instance.client} className="size-5 rounded-full object-cover" />
+                      <img src={getClientLogoUrl(run.config.instance.client)} alt={run.config.instance.client} className="size-5 rounded-full object-cover" />
                       <span className="inline-flex items-center">
                         {slot.label}
                         {isSortable && <SortIcon direction={isActive ? sortDir : 'asc'} active={isActive} />}

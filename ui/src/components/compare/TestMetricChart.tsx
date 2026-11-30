@@ -11,6 +11,7 @@ import { formatTestNameLong } from '@/utils/eestName'
 import { formatDuration } from '@/utils/format'
 import { SLOW_COLOR, formatSlowMs } from '@/utils/perfThreshold'
 import { useNameDisplayMode } from '@/hooks/useNameDisplayMode'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 interface TestMetricChartProps {
   runs: CompareRun[]
@@ -216,7 +217,7 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
           params.forEach((p) => {
             const value = p.value[1]
             const client = clientBySeriesName.get(p.seriesName)
-            const clientImg = client ? `<img src="/img/clients/${client}.jpg" style="display:inline-block;width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:4px;" />` : ''
+            const clientImg = client ? `<img src="${getClientLogoUrl(client)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:4px;" />` : ''
             content += `${clientImg}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background-color:${p.color};margin-right:6px;vertical-align:middle;"></span>${p.seriesName}: ${meta.tooltip(value)}${p.value[4] ? ' (time to reject)' : ''}<br/>`
           })
           return content
@@ -326,7 +327,7 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
             const slot = RUN_SLOTS[run.index]
             return (
               <span key={slot.label} className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 font-medium ${slot.badgeBgClass} ${slot.badgeTextClass}`}>
-                <img src={`/img/clients/${run.config.instance.client}.jpg`} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
+                <img src={getClientLogoUrl(run.config.instance.client)} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
                 {formatRunLabel(slot, run, labelMode)}
               </span>
             )

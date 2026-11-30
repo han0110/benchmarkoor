@@ -30,6 +30,7 @@ import { type CompareRun, type LabelMode, RUN_SLOTS, formatRunLabel } from './co
 import { type HeatmapColorModel, baselineRatio, formatRatio, heatmapColor } from './heatmapColor'
 import { fixtureGasByTest, isRejectedOnly, payloadTimeNs } from './compareMetrics'
 import { type HeatmapGroupMode, benchmarkGasGroup, gasUsedGroup, groupByGas } from '@/utils/gasGroup'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 // One row per group, one column per test. When the tests do not fit the
 // width, the matrix wraps into stanzas: each stanza repeats the group
@@ -443,7 +444,7 @@ export function GroupHeatmap({
           )}
           {highlightRun && (
             <span className={clsx('inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs/5 font-medium', RUN_SLOTS[highlightRun.index].badgeBgClass, RUN_SLOTS[highlightRun.index].badgeTextClass)}>
-              <img src={`/img/clients/${highlightRun.config.instance.client}.jpg`} alt="" className="size-3.5 rounded-full object-cover" />
+              <img src={getClientLogoUrl(highlightRun.config.instance.client)} alt="" className="size-3.5 rounded-full object-cover" />
               {highlightedTestCount} tests won by {highlightRun.config.instance.client}
               {onHighlightChange && (
                 <button type="button" onClick={() => onHighlightChange(null)} className="ml-0.5 opacity-70 hover:opacity-100" title="Clear the highlight">
@@ -458,7 +459,7 @@ export function GroupHeatmap({
             const slot = RUN_SLOTS[run.index]
             return (
               <span key={slot.label} className={`inline-flex items-center gap-1.5 rounded-sm px-2 py-0.5 font-medium ${slot.badgeBgClass} ${slot.badgeTextClass}`}>
-                <img src={`/img/clients/${run.config.instance.client}.jpg`} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
+                <img src={getClientLogoUrl(run.config.instance.client)} alt={run.config.instance.client} className="size-3.5 rounded-full object-cover" />
                 {formatRunLabel(slot, run, labelMode)}
               </span>
             )
@@ -577,7 +578,7 @@ export function GroupHeatmap({
                   {runs.map((run, gi) => (
                     <div key={run.index} className="flex items-center" style={{ gap: GAP_PX }}>
                       <img
-                        src={`/img/clients/${run.config.instance.client}.jpg`}
+                        src={getClientLogoUrl(run.config.instance.client)}
                         alt={run.config.instance.client}
                         title={formatRunLabel(RUN_SLOTS[run.index], run, labelMode)}
                         className="shrink-0 rounded-full object-cover"
@@ -677,7 +678,7 @@ export function GroupHeatmap({
                     <tr key={run.index}>
                       <td className={clsx('pr-2 font-medium', slot.diffTextClass)}>
                         <span className="inline-flex items-center gap-1.5">
-                          <img src={`/img/clients/${run.config.instance.client}.jpg`} alt="" className="size-3.5 rounded-full object-cover" />
+                          <img src={getClientLogoUrl(run.config.instance.client)} alt="" className="size-3.5 rounded-full object-cover" />
                           {formatRunLabel(slot, run, labelMode)}
                         </span>
                       </td>

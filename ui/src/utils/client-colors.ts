@@ -48,6 +48,11 @@ export function getBaseClient(client: string): string {
   return client.includes(' / ') ? client.slice(0, client.indexOf(' / ')) : client
 }
 
+/** Resolve a client logo URL against the deployment base path. */
+export function getClientLogoUrl(client: string): string {
+  return `${import.meta.env.BASE_URL}img/clients/${client}.jpg`
+}
+
 export function getClientColors(client: string) {
   return (
     clientColors[getBaseClient(client)] ?? {

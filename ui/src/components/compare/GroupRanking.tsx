@@ -7,6 +7,7 @@ import { formatDuration, formatNumber } from '@/utils/format'
 import { formatDurationSeconds } from '@/utils/date'
 import { type CompareRun, type LabelMode, MEDAL_CLASSES, MEDAL_SIZES, RUN_SLOTS, formatRunLabel } from './constants'
 import { computeMetrics, isRejectedOnly, payloadTimeNs, formatGas } from './compareMetrics'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 interface GroupRankingProps {
   /** One synthetic run per group. */
@@ -149,7 +150,7 @@ export function GroupRanking({
                       : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600',
                   )}
                 >
-                  <img src={`/img/clients/${run.config.instance.client}.jpg`} alt="" className="size-3.5 rounded-full object-cover" />
+                  <img src={getClientLogoUrl(run.config.instance.client)} alt="" className="size-3.5 rounded-full object-cover" />
                   {formatRunLabel(slot, run, labelMode)}
                 </button>
               )
@@ -199,7 +200,7 @@ export function GroupRanking({
                   </td>
                   <td className="px-2 py-1">
                     <span className={clsx('inline-flex max-w-56 items-center gap-1.5 truncate rounded-sm px-2 py-0.5 font-medium', slot.badgeBgClass, slot.badgeTextClass, highlighted && 'ring-1 ring-current')}>
-                      <img src={`/img/clients/${run.config.instance.client}.jpg`} alt="" className="size-3.5 shrink-0 rounded-full object-cover" />
+                      <img src={getClientLogoUrl(run.config.instance.client)} alt="" className="size-3.5 shrink-0 rounded-full object-cover" />
                       <span className="shrink-0">{run.config.instance.client}</span>
                       <span className="truncate opacity-70">{formatRunLabel(slot, run, labelMode)}</span>
                     </span>

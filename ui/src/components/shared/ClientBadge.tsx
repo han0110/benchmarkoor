@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { getBaseClient, getClientColors } from '@/utils/client-colors'
+import { getBaseClient, getClientColors, getClientLogoUrl } from '@/utils/client-colors'
 
 interface ClientBadgeProps {
   client: string
@@ -15,7 +15,7 @@ function capitalizeFirst(str: string): string {
 export function ClientBadge({ client, className, hideLabel = false }: ClientBadgeProps) {
   const base = getBaseClient(client)
   const colors = getClientColors(client)
-  const logoPath = `/img/clients/${base}.jpg`
+  const logoPath = getClientLogoUrl(base)
 
   return (
     <span

@@ -18,6 +18,7 @@ import { type HeatmapColorModel, type HeatmapMetric, heatmapColor } from './heat
 import { isRejectedOnly, payloadTimeNs } from './compareMetrics'
 import { formatBytes, formatDuration } from '@/utils/format'
 import { SLOW_COLOR, THRESHOLD_COLORS, isSlowPayload } from '@/utils/perfThreshold'
+import { getClientLogoUrl } from '@/utils/client-colors'
 
 interface TestDetailModalProps {
   testName: string
@@ -698,7 +699,7 @@ function GroupCards({ groupData, mgasValues, durationValues, baselineGroupIdx, h
               className={clsx('inline-flex items-center gap-1.5 text-xs/5 font-medium', SLOT_TEXT_COLORS[gi % SLOT_TEXT_COLORS.length])}
               title={medal !== undefined ? `${medal + 1}. place` : undefined}
             >
-              <img src={`/img/clients/${group.client}.jpg`} alt={group.client} className="size-3.5 rounded-full object-cover" />
+              <img src={getClientLogoUrl(group.client)} alt={group.client} className="size-3.5 rounded-full object-cover" />
               <span className="truncate">{group.label}</span>
               {slow && (
                 <span className="rounded-xs px-1 text-[10px]/4 font-medium" style={{ backgroundColor: `${SLOW_COLOR}26`, color: SLOW_COLOR }} title={`Payload time above ${formatDuration(slowMs * 1_000_000)}`}>
@@ -1128,7 +1129,7 @@ function MetricSection({ metric, title, testName, groupData, heatmapModel, open,
 function GroupLabel({ group, gi }: { group: { client: string; label: string }; gi: number }) {
   return (
     <span className={clsx('inline-flex min-w-0 items-center gap-1.5 text-xs/5 font-medium', SLOT_TEXT_COLORS[gi % SLOT_TEXT_COLORS.length])}>
-      <img src={`/img/clients/${group.client}.jpg`} alt={group.client} className="size-4 shrink-0 rounded-full object-cover" />
+      <img src={getClientLogoUrl(group.client)} alt={group.client} className="size-4 shrink-0 rounded-full object-cover" />
       <span className="truncate">{group.label}</span>
     </span>
   )
