@@ -13,6 +13,7 @@ import { ComparePage } from '@/pages/ComparePage'
 import { CompareGroupsPage } from '@/pages/CompareGroupsPage'
 import { ApiDocsPage } from '@/pages/ApiDocsPage'
 import { QueryBuilderPage } from '@/pages/QueryBuilderPage'
+import { estimateRoutes } from '@/estimateRoutes'
 
 const rootRoute = createRootRoute({
   component: RootLayout,
@@ -112,6 +113,7 @@ const routeTree = rootRoute.addChildren([
   suitesRoute,
   suiteDetailRoute,
   testHistoryRoute,
+  ...estimateRoutes(rootRoute),
   loginRoute,
   adminRoute,
   apiKeysRoute,

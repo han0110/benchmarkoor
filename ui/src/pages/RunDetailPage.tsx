@@ -25,6 +25,7 @@ import { ErrorState } from '@/components/shared/ErrorState'
 import { ClientStat } from '@/components/shared/ClientStat'
 import { Duration } from '@/components/shared/Duration'
 import { JDenticon } from '@/components/shared/JDenticon'
+import { CrossLink } from '@/components/estimates/CrossLink'
 import { StatusAlert } from '@/components/shared/StatusBadge'
 import { FilterInput } from '@/components/shared/FilterInput'
 import { FacetPanel } from '@/components/shared/FacetPanel'
@@ -536,6 +537,7 @@ export function RunDetailPage() {
             </>
           )}
           <span className="truncate text-gray-900 dark:text-gray-100">{runId}</span>
+          <CrossLink id={runId} target="estimate" />
           {isAdmin && (
             <button
               disabled={deleteRuns.isPending || pendingDeletion}

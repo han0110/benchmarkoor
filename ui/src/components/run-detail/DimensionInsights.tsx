@@ -10,6 +10,9 @@ import { DEFAULT_SLOW_MS, DEFAULT_THRESHOLD, getColorByDuration, getColorByThres
 import { getPayloadTimes } from '@/utils/payloadTime'
 import { formatDuration } from '@/utils/format'
 
+/** The value of each test in place of MGas/s. `format` prints a value, and `label` names it in the hover text. */
+type DimensionMetric = { samples: { name: string; value: number }[]; format: (value: number) => string; label: string }
+
 interface DimensionInsightsProps {
   tests: Record<string, TestEntry>
   stepFilter: StepTypeOption[]
@@ -29,6 +32,7 @@ interface DimensionInsightsProps {
    * modal opens for that test instead of adding a redundant filter.
    */
   onTestClick?: (testName: string) => void
+  customMetric?: DimensionMetric
 }
 
 type DimensionDef = { key: string; label: string; emitKey: string }
@@ -114,10 +118,11 @@ export function DimensionInsights({
   threshold = DEFAULT_THRESHOLD,
   slowMs = DEFAULT_SLOW_MS,
   onTestClick,
+  customMetric,
 }: DimensionInsightsProps) {
   const [view, setView] = useState<'bars' | 'table'>('bars')
   const [metric, setMetric] = useState<Metric>('mgas')
-  const [barsDir, setBarsDir] = useState<'desc' | 'asc'>('asc')
+  const [barsDir, setBarsDir] = useState<'desc' | 'asc'>(customMetric ? 'desc' : 'asc')
   const [showAllBars, setShowAllBars] = useState(false)
   const [groupByKey, setGroupByKey] = useState<string | null>(null)
   const [tableSort, setTableSort] = useState<{ col: SortColumn; dir: 'asc' | 'desc' }>({ col: 'mean', dir: 'desc' })
@@ -145,6 +150,7 @@ export function DimensionInsights({
       if (mgas === undefined && rejectedNs === undefined) continue
       samples.push({ name, mgas, durationNs: mgas !== undefined ? getPayloadTimes(entry, stepFilter).maxNs : rejectedNs })
     }
+    for (const { name, value } of customMetric?.samples ?? []) samples.push({ name, mgas: value })
 
     // 2. Bucket samples by (dimension, value), keeping both metric arrays
     //    and the source test names so a 1-test bucket can deep-link to the
@@ -220,7 +226,7 @@ export function DimensionInsights({
     }
 
     return result
-  }, [tests, stepFilter, searchQuery, statusFilter, metric])
+  }, [tests, stepFilter, searchQuery, statusFilter, metric, customMetric])
 
   // Pick a default dimension for the table view once we have data.
   const groupByDim = groupByKey ?? dimensions[0]?.def.key ?? null
@@ -251,9 +257,10 @@ export function DimensionInsights({
   const isDuration = metric === 'duration'
   // Render one metric value: a duration carries its own unit, MGas/s
   // does not, so the unit goes in the labels around it.
-  const formatValue = (v: number) => (isDuration ? formatDuration(v) : v.toFixed(1))
-  const metricColor = (v: number) => (isDuration ? getColorByDuration(v, slowMs) : getColorByThreshold(v, threshold))
-  const unitSuffix = isDuration ? '' : ' MGas/s'
+  const formatValue = (v: number) => (customMetric ? customMetric.format(v) : isDuration ? formatDuration(v) : v.toFixed(1))
+  const metricColor = (v: number) => (customMetric ? '#9ca3af' : isDuration ? getColorByDuration(v, slowMs) : getColorByThreshold(v, threshold))
+  const unitSuffix = customMetric ? ` ${customMetric.label}` : isDuration ? '' : ' MGas/s'
+  const [descendingLabel, ascendingLabel] = customMetric ? ['Highest first', 'Lowest first'] : isDuration ? ['Slowest first', 'Fastest first'] : ['Fastest first', 'Slowest first']
 
   return (
     <div className="overflow-hidden rounded-sm border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
@@ -307,6 +314,7 @@ export function DimensionInsights({
                   </button>
                 ))}
               </div>
+              {!customMetric && (
               <div className="flex items-center gap-1 rounded-xs bg-gray-100 p-0.5 dark:bg-gray-700">
                 {(['mgas', 'duration'] as const).map((m) => (
                   <button
@@ -329,16 +337,17 @@ export function DimensionInsights({
                   </button>
                 ))}
               </div>
+              )}
               {view === 'bars' && (
                 <button
                   type="button"
                   onClick={() => setBarsDir(barsDir === 'desc' ? 'asc' : 'desc')}
-                  title={`Click to sort ${barsDir === 'desc' ? (isDuration ? 'fastest' : 'slowest') : (isDuration ? 'slowest' : 'fastest')} first`}
+                  title={`Click to sort ${(barsDir === 'desc' ? ascendingLabel : descendingLabel).toLowerCase()}`}
                   className="flex cursor-pointer items-center gap-1 rounded-xs border border-gray-300 bg-white px-2 py-1 text-xs/5 font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 dark:hover:text-gray-100"
                 >
                   {barsDir === 'desc'
-                    ? <><ChevronDown className="size-3.5" /> {isDuration ? 'Slowest first' : 'Fastest first'}</>
-                    : <><ChevronUp className="size-3.5" /> {isDuration ? 'Fastest first' : 'Slowest first'}</>}
+                    ? <><ChevronDown className="size-3.5" /> {descendingLabel}</>
+                    : <><ChevronUp className="size-3.5" /> {ascendingLabel}</>}
                 </button>
               )}
             </div>
