@@ -540,7 +540,7 @@ export function GroupHeatmap({
             value={threshold}
             min={MIN_THRESHOLD}
             max={MAX_THRESHOLD}
-            step={1}
+            step={0.1}
             defaultValue={DEFAULT_THRESHOLD}
             onChange={(v) => onModelChange({ threshold: v })}
           />

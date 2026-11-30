@@ -6,7 +6,7 @@ import { formatDuration } from './format'
 
 export const MIN_THRESHOLD = 1
 export const MAX_THRESHOLD = 1000
-export const DEFAULT_THRESHOLD = 60
+export const DEFAULT_THRESHOLD = 22.2
 
 // Ten-step scale, green (well above the limit) to red (well below it).
 // The same palette colours the percentile scales on the suite page, so
@@ -116,7 +116,7 @@ export function durationStepRange(step: number, slowMs: number): string {
 export const MIN_SLOW_MS = 100
 export const MAX_SLOW_MS = 20_000
 export const SLOW_STEP_MS = 100
-export const DEFAULT_SLOW_MS = 4_000
+export const DEFAULT_SLOW_MS = 9_000
 
 // Marker colour for a slow payload. Distinct from the MGas/s scale
 // (green → red) and from the red failure ring.
