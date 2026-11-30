@@ -15,12 +15,14 @@ import { TimeBreakdown } from './TimeBreakdown'
 import { MGasBreakdown } from './MGasBreakdown'
 import { ExecutionsList } from './ExecutionsList'
 import { BlockLogDetails } from './BlockLogDetails'
+import { TestRemoteMetrics } from './TestRemoteMetrics'
 import type { TestStatusFilter } from './TestsTable'
 import { type StepTypeOption, ALL_STEP_TYPES } from '@/pages/RunDetailPage'
 import { formatDuration, formatBytes } from '@/utils/format'
 import { EESTInfoContent, type OpcodeSortMode } from '@/components/suite-detail/TestFilesList'
 import { OpcodeDiffPanel, type OpcodeDiffRow } from './OpcodeDiffPanel'
 import { useBlockLogs } from '@/api/hooks/useBlockLogs'
+import { useTestRemoteMetrics } from '@/api/hooks/useTestRemoteMetrics'
 import {
   DEFAULT_SLOW_MS,
   DEFAULT_THRESHOLD,
@@ -122,6 +124,10 @@ export type GroupMode = HeatmapGroupMode
 // distribution histogram: throughput or payload duration.
 export type ColorMode = 'mgas' | 'duration'
 
+/** The tabs of the test modal, in the order they are shown. A tab of an artifact the test lacks is left out. */
+export const TEST_MODAL_TABS = ['test', 'setup', 'cleanup', 'remote'] as const
+export type TestModalTab = (typeof TEST_MODAL_TABS)[number]
+
 const SORT_CAPTIONS: Record<SortMode, string> = {
   order: '(by execution order)',
   mgas: '(by MGas/s, slowest first)',
@@ -162,8 +168,8 @@ interface TestHeatmapProps {
   onGroupModeChange?: (mode: GroupMode) => void
   onColorModeChange?: (mode: ColorMode) => void
   onSearchChange?: (query: string) => void
-  activeStepTab?: 'test' | 'setup' | 'cleanup'
-  onActiveStepTabChange?: (tab: 'test' | 'setup' | 'cleanup') => void
+  activeStepTab?: TestModalTab
+  onActiveStepTabChange?: (tab: TestModalTab) => void
   expandedExecRows?: Set<number>
   onExpandedExecRowsChange?: (rows: Set<number>) => void
 }
@@ -1138,13 +1144,15 @@ export function RunTestDetailModal({
   navigation,
 }: Pick<TestHeatmapProps, 'tests' | 'suiteTests' | 'opcodeDiffByTest' | 'runId' | 'suiteHash' | 'selectedTest' | 'searchQuery' | 'postTestRPCCalls' | 'onSelectedTestChange' | 'onSearchChange' | 'activeStepTab' | 'onActiveStepTabChange' | 'expandedExecRows' | 'onExpandedExecRowsChange' | 'threshold' | 'slowMs'> & { navigation?: TestNavigation }) {
   const [opcodeSort, setOpcodeSort] = useState<OpcodeSortMode>('count')
-  const [activeStepTabLocal, setActiveStepTabLocal] = useState<'test' | 'setup' | 'cleanup'>('test')
+  const [activeStepTabLocal, setActiveStepTabLocal] = useState<TestModalTab>('test')
   const activeStepTab = activeStepTabProp ?? activeStepTabLocal
-  const setActiveStepTab = (tab: 'test' | 'setup' | 'cleanup') => {
+  const setActiveStepTab = (tab: TestModalTab) => {
     setActiveStepTabLocal(tab)
     onActiveStepTabChange?.(tab)
   }
   const { data: blockLogs } = useBlockLogs(runId)
+  // The tab of an artifact the test lacks never opens on an empty body.
+  const { data: testRemoteMetrics } = useTestRemoteMetrics(runId, selectedTest ?? '')
 
   const executionOrder = useMemo(() => {
     if (!suiteTests) return new Map<string, number>()
@@ -1238,22 +1246,30 @@ export function RunTestDetailModal({
               {blockLogs?.[selectedTest] && (
                 <BlockLogDetails blockLog={blockLogs[selectedTest]} threshold={threshold} slowMs={slowMs} />
               )}
-              {suiteHash && entry?.steps && (() => {
-                const steps = [
-                  { key: 'test' as const, label: 'Test', step: entry.steps.test },
-                  { key: 'setup' as const, label: 'Setup', step: entry.steps.setup },
-                  { key: 'cleanup' as const, label: 'Cleanup', step: entry.steps.cleanup },
-                ].filter(s => s.step)
+              {(() => {
+                const steps = suiteHash && entry?.steps
+                  ? [
+                      { key: 'test' as const, label: 'Test', step: entry.steps.test },
+                      { key: 'setup' as const, label: 'Setup', step: entry.steps.setup },
+                      { key: 'cleanup' as const, label: 'Cleanup', step: entry.steps.cleanup },
+                    ].filter(s => s.step)
+                  : []
+                const tabs: Array<{ key: TestModalTab; label: string; step?: StepResult }> = [
+                  ...steps,
+                  ...(testRemoteMetrics ? [{ key: 'remote' as const, label: 'Remote Metrics' }] : []),
+                ]
+                if (tabs.length === 0) return null
 
-                const activeStep = steps.find(s => s.key === activeStepTab) ?? steps[0]
+                const activeTab = tabs.find(t => t.key === activeStepTab) ?? tabs[0]
+                const activeStep = steps.find(s => s.key === activeTab.key)
                 const matchingSuiteTest = suiteTests?.find((t) => t.name === selectedTest)
 
                 return (
                   <div className="flex flex-col gap-4">
-                    {/* Step Tabs */}
+                    {/* Tabs */}
                     <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
-                      {steps.map(({ key, label, step }) => {
-                        const isActive = activeStep?.key === key
+                      {tabs.map(({ key, label, step }) => {
+                        const isActive = activeTab.key === key
                         const success = step?.aggregated?.success ?? 0
                         const fail = step?.aggregated?.fail ?? 0
                         return (
@@ -1285,8 +1301,9 @@ export function RunTestDetailModal({
                       })}
                     </div>
 
-                    {/* Active Step Content */}
-                    {activeStep && (
+                    {/* Active Tab Content */}
+                    {activeTab.key === 'remote' && <TestRemoteMetrics key={selectedTest} runId={runId} testName={selectedTest} />}
+                    {activeStep && suiteHash && (
                       <div>
                         {activeStep.step?.aggregated && (
                           <div className="flex flex-col gap-4">

@@ -5,6 +5,9 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -507,4 +510,26 @@ func TestTraceColumnsUseRecordedMetrics(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestTraceCarriesOnlyTheColumnsTheTestModalReads keeps the per test
+// artifact and the modal in step, the same way the run level artifact is kept
+// in step with the run page.
+func TestTraceCarriesOnlyTheColumnsTheTestModalReads(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "utils", "testMetrics.ts"))
+	require.NoError(t, err)
+
+	read := map[string]struct{}{}
+	for _, column := range regexp.MustCompile(`(?:DCGM_FI_[A-Z0-9_]+|node_[A-Za-z0-9_]+)\.(?:share|rate|value)`).FindAllString(string(source), -1) {
+		read[column] = struct{}{}
+	}
+
+	written := map[string]struct{}{}
+	for exporter := range traceColumns {
+		for _, name := range traceColumnNames(exporter) {
+			written[name] = struct{}{}
+		}
+	}
+
+	assert.Equal(t, written, read)
 }

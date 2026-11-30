@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -313,6 +314,32 @@ func TestArtifactListsEachDeviceOnce(t *testing.T) {
 	assert.Equal(t, int64(200), *row[3], "the window duration lands in its column")
 	require.NotNil(t, row[4])
 	assert.Equal(t, int64(300), *row[4], "the counter total lands in its column")
+}
+
+// TestArtifactCarriesOnlyTheStatisticsTheResultsPageReads keeps the artifact
+// from carrying a column nothing renders. Every statistic the page names must
+// be written, and every statistic written must be named by the page.
+func TestArtifactCarriesOnlyTheStatisticsTheResultsPageReads(t *testing.T) {
+	pattern := regexp.MustCompile(`(?:DCGM_FI_[A-Z0-9_]+|node_[A-Za-z0-9_]+)\.(?:total|rate_max|mean|min|max|bits)`)
+
+	for exporter, file := range map[string]string{ExporterDCGM: "gpuMetrics.ts", ExporterNode: "nodeMetrics.ts"} {
+		source, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "utils", file))
+		require.NoError(t, err)
+
+		read := map[string]struct{}{}
+		for _, column := range pattern.FindAllString(string(source), -1) {
+			read[column] = struct{}{}
+		}
+
+		written := map[string]struct{}{}
+		for metric, stats := range artifactColumns[exporter] {
+			for _, stat := range stats {
+				written[metric+"."+stat] = struct{}{}
+			}
+		}
+
+		assert.Equal(t, read, written, exporter)
+	}
 }
 
 // TestNodePresetRecordsExactlyTheArtifactColumns keeps the series the node

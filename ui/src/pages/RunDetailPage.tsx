@@ -14,9 +14,10 @@ import { MetadataLabels } from '@/components/run-detail/MetadataLabels'
 import { GitHubSection } from '@/components/run-detail/GitHubSection'
 import { FilesPanel } from '@/components/run-detail/FilesPanel'
 import { ResourceUsageCharts } from '@/components/run-detail/ResourceUsageCharts'
+import { RemoteMetricsCharts } from '@/components/run-detail/RemoteMetricsCharts'
 import { TestsTable, type TestSortColumn, type TestSortDirection, type TestStatusFilter } from '@/components/run-detail/TestsTable'
 import { PreRunStepsTable } from '@/components/run-detail/PreRunStepsTable'
-import { TestHeatmap, type SortMode, type GroupMode, type ColorMode } from '@/components/run-detail/TestHeatmap'
+import { TestHeatmap, TEST_MODAL_TABS, type SortMode, type GroupMode, type ColorMode, type TestModalTab } from '@/components/run-detail/TestHeatmap'
 import { OpcodeHeatmap } from '@/components/suite-detail/OpcodeHeatmap'
 import { OpcodeDiffPanel, type OpcodeDiffRow } from '@/components/run-detail/OpcodeDiffPanel'
 import { LoadingState } from '@/components/shared/Spinner'
@@ -49,6 +50,7 @@ import { selectClientPeerRuns } from '@/utils/clientPeerRuns'
 import { BlockLogsDashboard } from '@/components/run-detail/block-logs-dashboard'
 import { isProvingRun } from '@/utils/blockLogs'
 import { useBlockLogs } from '@/api/hooks/useBlockLogs'
+import { useDeviceMetrics, useNodeMetrics } from '@/api/hooks/useRemoteMetrics'
 import { Flame, Download, SquareStack, GitCompareArrows, Trash2 } from 'lucide-react'
 import { MAX_COMPARE_RUNS, MIN_COMPARE_RUNS } from '@/components/compare/constants'
 import { useAuth } from '@/hooks/useAuth'
@@ -173,7 +175,7 @@ export function RunDetailPage() {
     blFs?: boolean // Block Logs fullscreen
     dlModal?: boolean // Download list modal
     dlFmt?: string // Download list format
-    testStep?: string // Active step tab in test modal (test/setup/cleanup)
+    testStep?: string // Active tab in test modal (test/setup/cleanup/remote)
     testExec?: string // Expanded execution row indices (comma-separated)
   }
   const page = Number(search.page) || 1
@@ -182,7 +184,7 @@ export function RunDetailPage() {
   const slowMs = search.slowMs ? Number(search.slowMs) : undefined
   const stepFilter = parseStepFilter(search.steps)
   const { sortBy = 'order', sortDir = 'asc', q = '', status = 'all', testModal, preRunModal, heatmapGroup, heatmapSort, heatmapColor, ohFs = false, blFs = false, dlModal = false, dlFmt, testStep, testExec } = search
-  const activeStepTab = (testStep === 'setup' || testStep === 'cleanup') ? testStep : testStep === 'test' ? testStep : undefined
+  const activeStepTab = TEST_MODAL_TABS.find((tab) => tab === testStep)
   const expandedExecRows = testExec ? new Set(testExec.split(',').map(Number).filter(n => !isNaN(n))) : undefined
 
   const { data: liveRuns, isLoading: liveRunsLoading } = useLiveRuns()
@@ -208,6 +210,8 @@ export function RunDetailPage() {
     enabled: !!runId,
   })
   const { data: blockLogs } = useBlockLogs(runId)
+  const { data: deviceMetrics } = useDeviceMetrics(runId)
+  const { data: nodeMetrics } = useNodeMetrics(runId)
   const { data: stateActorManifest } = useStateActorManifest(runId, fetchOnDisk)
 
   const isLoading = liveRunsLoading || configLoading || resultLoading
@@ -365,7 +369,7 @@ export function RunDetailPage() {
     updateSearch({ testModal: testName, testStep: undefined, testExec: undefined })
   }
 
-  const handleStepTabChange = (tab: 'test' | 'setup' | 'cleanup') => {
+  const handleStepTabChange = (tab: TestModalTab) => {
     // Clear expanded rows when switching tabs
     updateSearch({ testStep: tab !== 'test' ? tab : undefined, testExec: undefined })
   }
@@ -804,7 +808,7 @@ export function RunDetailPage() {
 
       <GitHubSection labels={config.metadata?.labels} />
 
-      <RunConfiguration instance={config.instance} system={config.system} startBlock={config.start_block} metadata={config.metadata} benchmarkoorVersion={config.benchmarkoor_version} />
+      <RunConfiguration instance={config.instance} system={config.system} startBlock={config.start_block} metadata={config.metadata} benchmarkoorVersion={config.benchmarkoor_version} nodeMetrics={nodeMetrics} deviceMetrics={deviceMetrics} />
 
       {stateActorManifest && <StateActorConfiguration manifest={stateActorManifest} runId={runId} />}
 
@@ -812,6 +816,7 @@ export function RunDetailPage() {
         runId={runId}
         tests={result?.tests ?? {}}
         postTestRPCCalls={config.instance.post_test_rpc_calls}
+        hasRemoteMetrics={deviceMetrics != null || nodeMetrics != null}
         showDownloadList={dlModal}
         downloadFormat={(dlFmt as 'urls' | 'curl') ?? 'curl'}
         onShowDownloadListChange={handleDownloadListModalChange}
@@ -1013,6 +1018,16 @@ export function RunDetailPage() {
             cpuCores={config.instance.resource_limits?.cpuset_cpus
               ? config.instance.resource_limits.cpuset_cpus.split(',').length
               : config.system.cpu_cores}
+          />
+
+          <RemoteMetricsCharts
+            nodeMetrics={nodeMetrics}
+            deviceMetrics={deviceMetrics}
+            suiteTests={mergedSuiteTests ?? suite?.tests}
+            searchQuery={q}
+            tests={result.tests}
+            statusFilter={status}
+            onTestClick={handleTestModalChange}
           />
 
           {result.pre_run_steps && Object.keys(result.pre_run_steps).length > 0 && (
