@@ -497,6 +497,17 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, showDownloadList, d
     [tests, runId, postTestRPCCalls],
   )
 
+  // The general files differ between runs, so the download list and the file
+  // count leave out those a HEAD request finds missing.
+  const existingGeneralEntries = useQueries({
+    queries: generalEntries.map((entry) => ({
+      queryKey: ['file-panel', entry.path],
+      queryFn: () => fetchHead(entry.path),
+      staleTime: Infinity,
+    })),
+    combine: (results) => generalEntries.filter((_, i) => results[i].data?.exists !== false),
+  })
+
   const tree = fileFilter === 'dumps' ? dumpsTree : allTree
 
   // Flatten tree into a flat row list for virtualization
@@ -546,7 +557,7 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, showDownloadList, d
   // Categories for download modal
   const categories: CategoryInfo[] = useMemo(() => {
     const result: CategoryInfo[] = [
-      { key: 'general', label: 'General', entries: generalEntries },
+      { key: 'general', label: 'General', entries: existingGeneralEntries },
       { key: 'test-stats', label: 'Stats', entries: testStatsEntries },
       { key: 'test-responses', label: 'Responses', entries: testResponsesEntries },
     ]
@@ -554,7 +565,7 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, showDownloadList, d
       result.push({ key: 'post-test-rpc-dumps', label: 'Post-Test RPC Dumps', entries: postTestDumpEntries })
     }
     return result
-  }, [generalEntries, testStatsEntries, testResponsesEntries, postTestDumpEntries, hasPostTestDumps])
+  }, [existingGeneralEntries, testStatsEntries, testResponsesEntries, postTestDumpEntries, hasPostTestDumps])
 
   const toggleCategory = useCallback((key: string) => {
     setExcludedCategories((prev) => {
@@ -667,7 +678,7 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, showDownloadList, d
     URL.revokeObjectURL(url)
   }, [downloadListText, downloadFormat, runId])
 
-  const totalEntries = generalEntries.length + testStatsEntries.length + testResponsesEntries.length + postTestDumpEntries.length
+  const totalEntries = categories.reduce((sum, category) => sum + category.entries.length, 0)
   const summary = `${totalEntries} file${totalEntries !== 1 ? 's' : ''}`
 
   return (
