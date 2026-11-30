@@ -70,6 +70,33 @@ runner:
   #   logs_enabled: true     # default true; set false to disable entirely
   #   logs_interval: 200ms   # file-tail push cadence while streaming
 
+  # Optional: scrape the sidecars provoor runs on every node while the run
+  # executes and record a reduced window for every block. The kind of an
+  # endpoint, dcgm-exporter or node-exporter, selects the series recorded and
+  # the file they land in, result.device-metrics.json or
+  # result.node-metrics.json. Counters are subtracted over the window and
+  # gauges are averaged. A test with readings in its window also gets them
+  # raw, one row per source refresh, as test.remote-metrics.json.gz beside
+  # its step results. A call that failed without a retry gets that raw file
+  # too, while the reduced files hold proved blocks only.
+  # remote_metrics:
+  #   enabled: true
+  #   interval: 100ms   # default 100ms; raise it if scraping costs test time
+  #   timeout: 2s       # default 2s; bounds one request so a stalled
+  #                     # endpoint cannot delay the poll loop
+  #   endpoints:
+  #     # labels identify the node in the results and must not carry a
+  #     # hostname, because results are published.
+  #     - kind: dcgm-exporter
+  #       url: http://10.0.0.1:9401/metrics
+  #       labels:
+  #         node: node1
+  #       device_ids: [0, 1]   # dcgm-exporter only, keeps idle GPUs out of the results
+  #     - kind: node-exporter
+  #       url: http://10.0.0.1:9402/metrics
+  #       labels:
+  #         node: node1
+
   benchmark:
     results_dir: ${RESULTS_DIR:-./results}
     # Optional: Set ownership (user:group) for results files. Useful when running as root.
