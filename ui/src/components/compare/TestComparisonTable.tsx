@@ -444,25 +444,39 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
                       : undefined
                     return (
                       <td key={RUN_SLOTS[runs[i].index].label} className="whitespace-nowrap px-4 py-2 text-right text-sm/6">
-                        {val !== undefined ? (
-                          <Link
-                            to="/runs/$runId"
-                            params={{ runId: runs[i].runId }}
-                            search={{ testModal: test.name }}
-                            target="_blank"
-                            className="block hover:underline"
-                          >
-                            <div className={isRef ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'}>
-                              {activeMetric.format(val)}
-                            </div>
-                            {diff !== undefined && !isRef && refValue! > 0 && (
-                              <div className="text-xs/4" style={{ color: getDiffColor(diff, refValue!) }}>
-                                {diff >= 0 ? '+' : '-'}{activeMetric.format(Math.abs(diff))}
-                                {' '}({diff >= 0 ? '+' : '-'}{((Math.abs(diff) / refValue!) * 100).toFixed(1)}%)
+                        {val !== undefined ? (() => {
+                          const cell = (
+                            <>
+                              <div className={isRef ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'}>
+                                {activeMetric.format(val)}
                               </div>
-                            )}
-                          </Link>
-                        ) : test.rejectedTimes[i] !== undefined ? (
+                              {diff !== undefined && !isRef && refValue! > 0 && (
+                                <div className="text-xs/4" style={{ color: getDiffColor(diff, refValue!) }}>
+                                  {diff >= 0 ? '+' : '-'}{activeMetric.format(Math.abs(diff))}
+                                  {' '}({diff >= 0 ? '+' : '-'}{((Math.abs(diff) / refValue!) * 100).toFixed(1)}%)
+                                </div>
+                              )}
+                            </>
+                          )
+
+                          // Averaged groups have no run page behind their
+                          // synthetic ids, so their cells stay plain.
+                          if (runs[i].runId.startsWith('group-')) {
+                            return <div className="block">{cell}</div>
+                          }
+
+                          return (
+                            <Link
+                              to="/runs/$runId"
+                              params={{ runId: runs[i].runId }}
+                              search={{ testModal: test.name }}
+                              target="_blank"
+                              className="block hover:underline"
+                            >
+                              {cell}
+                            </Link>
+                          )
+                        })() : test.rejectedTimes[i] !== undefined ? (
                           <Link
                             to="/runs/$runId"
                             params={{ runId: runs[i].runId }}
