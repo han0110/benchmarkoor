@@ -175,7 +175,7 @@ export function RunDetailPage() {
     blFs?: boolean // Block Logs fullscreen
     dlModal?: boolean // Download list modal
     dlFmt?: string // Download list format
-    testStep?: string // Active tab in test modal (test/setup/cleanup/remote)
+    testStep?: string // Active tab in test modal (test/setup/cleanup/pipeline/remote)
     testExec?: string // Expanded execution row indices (comma-separated)
   }
   const page = Number(search.page) || 1
@@ -257,6 +257,12 @@ export function RunDetailPage() {
     const sorted = [...clientRuns].sort((a, b) => b.timestamp - a.timestamp)
     return sorted.slice(0, MAX_COMPARE_RUNS)
   }, [clientRuns])
+
+  // A proving run writes the pipeline of every test it holds a block log for.
+  const pipelineTests = useMemo(
+    () => new Set(isProvingRun(config) && blockLogs ? Object.keys(blockLogs) : []),
+    [config, blockLogs],
+  )
 
   // Merge per-run opcode counts (test-opcodes.json) into the suite's
   // SuiteTest list so OpcodeHeatmap renders run-extracted data when
@@ -816,6 +822,7 @@ export function RunDetailPage() {
         runId={runId}
         tests={result?.tests ?? {}}
         postTestRPCCalls={config.instance.post_test_rpc_calls}
+        pipelineTests={pipelineTests}
         hasRemoteMetrics={deviceMetrics != null || nodeMetrics != null}
         showDownloadList={dlModal}
         downloadFormat={(dlFmt as 'urls' | 'curl') ?? 'curl'}

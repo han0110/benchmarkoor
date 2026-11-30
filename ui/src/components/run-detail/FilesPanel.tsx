@@ -17,6 +17,7 @@ interface FilesPanelProps {
   runId: string
   tests: Record<string, TestEntry>
   postTestRPCCalls?: PostTestRPCCallConfig[]
+  pipelineTests: Set<string>
   hasRemoteMetrics: boolean
   showDownloadList: boolean
   downloadFormat: DownloadListFormat
@@ -119,16 +120,20 @@ function buildTestResponsesEntries(runId: string, tests: Record<string, TestEntr
   return entries
 }
 
-// The remote metric traces of a test, written compressed beside the step
-// results. The traces exist when the run collected remote metrics.
-function getTestArtifactFiles(hasRemoteMetrics: boolean): string[] {
-  return hasRemoteMetrics ? ['test.remote-metrics.json.gz'] : []
+// The remote metric traces and the proving pipeline of a test, written
+// compressed beside the step results. The traces exist when the run collected
+// remote metrics, and the pipeline when the test has a block log of a proving run.
+function getTestArtifactFiles(testName: string, pipelineTests: Set<string>, hasRemoteMetrics: boolean): string[] {
+  return [
+    ...(hasRemoteMetrics ? ['test.remote-metrics.json.gz'] : []),
+    ...(pipelineTests.has(testName) ? ['test.pipeline.json.gz'] : []),
+  ]
 }
 
-function buildTestArtifactEntries(runId: string, testNames: string[], hasRemoteMetrics: boolean): FileEntry[] {
+function buildTestArtifactEntries(runId: string, testNames: string[], pipelineTests: Set<string>, hasRemoteMetrics: boolean): FileEntry[] {
   const entries: FileEntry[] = []
   for (const testName of testNames) {
-    for (const filename of getTestArtifactFiles(hasRemoteMetrics)) {
+    for (const filename of getTestArtifactFiles(testName, pipelineTests, hasRemoteMetrics)) {
       entries.push({
         testName,
         filename,
@@ -172,6 +177,7 @@ function buildFileTree(
   tests: Record<string, TestEntry>,
   runId: string,
   postTestRPCCalls: PostTestRPCCallConfig[],
+  pipelineTests: Set<string>,
   hasRemoteMetrics: boolean,
 ): TreeNode[] {
   const nodes: TreeNode[] = []
@@ -215,8 +221,8 @@ function buildFileTree(
       }
     }
 
-    // Remote metric traces of the test
-    for (const filename of getTestArtifactFiles(hasRemoteMetrics)) {
+    // Remote metrics and pipeline artifacts of the test
+    for (const filename of getTestArtifactFiles(testName, pipelineTests, hasRemoteMetrics)) {
       const path = `runs/${runId}/${testName}/${filename}`
       children.push({
         id: path,
@@ -525,7 +531,7 @@ interface CategoryInfo {
 
 // --- FilesPanel ---
 
-export function FilesPanel({ runId, tests, postTestRPCCalls, hasRemoteMetrics, showDownloadList, downloadFormat, onShowDownloadListChange, onDownloadFormatChange }: FilesPanelProps) {
+export function FilesPanel({ runId, tests, postTestRPCCalls, pipelineTests, hasRemoteMetrics, showDownloadList, downloadFormat, onShowDownloadListChange, onDownloadFormatChange }: FilesPanelProps) {
   const [expanded, setExpanded] = useState(showDownloadList)
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set())
   const [fileFilter, setFileFilter] = useState<'all' | 'dumps'>('all')
@@ -537,8 +543,8 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, hasRemoteMetrics, s
   const testStatsEntries = useMemo(() => buildTestStatsEntries(runId, tests), [runId, tests])
   const testResponsesEntries = useMemo(() => buildTestResponsesEntries(runId, tests), [runId, tests])
   const testArtifactEntries = useMemo(
-    () => buildTestArtifactEntries(runId, testNames, hasRemoteMetrics),
-    [runId, testNames, hasRemoteMetrics],
+    () => buildTestArtifactEntries(runId, testNames, pipelineTests, hasRemoteMetrics),
+    [runId, testNames, pipelineTests, hasRemoteMetrics],
   )
   const postTestDumpEntries = useMemo(
     () => buildPostTestDumpEntries(runId, testNames, postTestRPCCalls ?? []),
@@ -549,8 +555,8 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, hasRemoteMetrics, s
 
   // Build file trees
   const allTree = useMemo(
-    () => buildFileTree(generalEntries, tests, runId, postTestRPCCalls ?? [], hasRemoteMetrics),
-    [generalEntries, tests, runId, postTestRPCCalls, hasRemoteMetrics],
+    () => buildFileTree(generalEntries, tests, runId, postTestRPCCalls ?? [], pipelineTests, hasRemoteMetrics),
+    [generalEntries, tests, runId, postTestRPCCalls, pipelineTests, hasRemoteMetrics],
   )
   const dumpsTree = useMemo(
     () => buildDumpsOnlyTree(tests, runId, postTestRPCCalls ?? []),
@@ -620,7 +626,7 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, hasRemoteMetrics, s
       { key: 'general', label: 'General', entries: existingGeneralEntries },
       { key: 'test-stats', label: 'Stats', entries: testStatsEntries },
       { key: 'test-responses', label: 'Responses', entries: testResponsesEntries },
-      { key: 'test-artifacts', label: 'Remote Metrics', entries: testArtifactEntries },
+      { key: 'test-artifacts', label: 'Remote Metrics & Pipeline', entries: testArtifactEntries },
     ]
     if (hasPostTestDumps) {
       result.push({ key: 'post-test-rpc-dumps', label: 'Post-Test RPC Dumps', entries: postTestDumpEntries })
