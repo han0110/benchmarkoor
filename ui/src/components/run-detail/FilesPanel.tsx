@@ -611,8 +611,10 @@ export function FilesPanel({ runId, tests, postTestRPCCalls, showDownloadList, d
     // Build curl script with progress.
     const authFlag = needsAuth ? ' -H "Authorization: Bearer $BENCHMARKOOR_API_KEY"' : ''
     const total = downloadEntries.length
+    // A single quote ends a single-quoted shell word, so it goes in as '\''.
+    const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
     const urls = downloadEntries.map(
-      (e) => `  '${toAbsoluteUrl(getNavigableDataUrl(e.path, runtimeConfig))}' '${e.outputPath}'`,
+      (e) => `  ${quote(toAbsoluteUrl(getNavigableDataUrl(e.path, runtimeConfig)))} ${quote(e.outputPath)}`,
     )
 
     const lines: string[] = []
