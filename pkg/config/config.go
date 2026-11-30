@@ -957,6 +957,9 @@ type EESTFixturesSource struct {
 	GitHubRepo    string `yaml:"github_repo,omitempty" mapstructure:"github_repo"`
 	GitHubRelease string `yaml:"github_release,omitempty" mapstructure:"github_release"`
 	FixturesURL   string `yaml:"fixtures_url,omitempty" mapstructure:"fixtures_url"`
+	// FixturesURLs lists fixtures tarballs that are extracted in order into the
+	// same fixtures directory. It replaces fixtures_url.
+	FixturesURLs []string `yaml:"fixtures_urls,omitempty" mapstructure:"fixtures_urls"`
 	// FixturesURLParts is the split form of a standalone fixtures_url: the
 	// ordered .part-NNN URLs of one .tar.gz that exceeded a host's asset size
 	// cap (GitHub caps a release asset at 2 GB). The runner streams the parts
@@ -976,6 +979,10 @@ type EESTFixturesSource struct {
 	// Local tarball support (.tar.gz files).
 	LocalFixturesTarball string `yaml:"local_fixtures_tarball,omitempty" mapstructure:"local_fixtures_tarball"`
 	LocalGenesisTarball  string `yaml:"local_genesis_tarball,omitempty" mapstructure:"local_genesis_tarball"`
+	// R2 bucket support (a stateless inputs catalog of live blocks).
+	R2BucketURL           string `yaml:"r2_bucket_url,omitempty" mapstructure:"r2_bucket_url"`
+	R2BucketStartingBlock uint64 `yaml:"r2_bucket_starting_block,omitempty" mapstructure:"r2_bucket_starting_block"`
+	R2BucketBlocks        uint64 `yaml:"r2_bucket_blocks,omitempty" mapstructure:"r2_bucket_blocks"`
 	// PreRuns points at a builder.pre_runs bundle (engine_newPayload/
 	// forkchoiceUpdated request lines advancing a raw snapshot to the setup head).
 	// The runner replays it once per instance, before the benchmark fixtures, so
@@ -1070,7 +1077,44 @@ func (e *EESTFixturesSource) validateFixturesURLParts() error {
 // GitHub Actions artifact URL. When github_release is also set, fixtures_url is
 // instead a release-URL override, so this is false and release mode handles it.
 func (e *EESTFixturesSource) UseFixturesURL() bool {
+	if len(e.FixturesURLs) > 0 {
+		return e.GitHubRelease == ""
+	}
+
 	return (e.FixturesURL != "" || len(e.FixturesURLParts) > 0) && e.GitHubRelease == ""
+}
+
+// validateFixturesURLs checks that fixtures_urls replaces both fixtures_url
+// and fixtures_url_parts.
+func (e *EESTFixturesSource) validateFixturesURLs() error {
+	if len(e.FixturesURLs) == 0 {
+		return nil
+	}
+
+	if e.FixturesURL != "" {
+		return fmt.Errorf(
+			"eest_fixtures: fixtures_url and fixtures_urls are mutually exclusive",
+		)
+	}
+
+	if len(e.FixturesURLParts) > 0 {
+		return fmt.Errorf(
+			"eest_fixtures: fixtures_urls and fixtures_url_parts are mutually exclusive",
+		)
+	}
+
+	for i, fixturesURL := range e.FixturesURLs {
+		if strings.TrimSpace(fixturesURL) == "" {
+			return fmt.Errorf("eest_fixtures: fixtures_urls[%d] is empty", i)
+		}
+	}
+
+	return nil
+}
+
+// UseR2Bucket returns true if the source is configured to use an R2 bucket.
+func (e *EESTFixturesSource) UseR2Bucket() bool {
+	return e.R2BucketURL != ""
 }
 
 // validate checks the EEST fixtures source configuration for errors.
@@ -1081,6 +1125,7 @@ func (e *EESTFixturesSource) validate() error {
 	hasLocalDir := e.UseLocalDir()
 	hasLocalTarball := e.UseLocalTarball()
 	hasFixturesURL := e.UseFixturesURL()
+	hasR2Bucket := e.UseR2Bucket()
 
 	// Count active modes.
 	modeCount := 0
@@ -1104,19 +1149,24 @@ func (e *EESTFixturesSource) validate() error {
 		modeCount++
 	}
 
+	if hasR2Bucket {
+		modeCount++
+	}
+
 	if modeCount == 0 {
 		return fmt.Errorf(
 			"eest_fixtures: must specify one of: github_release, " +
 				"fixtures_url, fixtures_artifact_name, " +
 				"local_fixtures_dir/local_genesis_dir, " +
-				"or local_fixtures_tarball/local_genesis_tarball",
+				"local_fixtures_tarball/local_genesis_tarball, " +
+				"or r2_bucket_url",
 		)
 	}
 
 	if modeCount > 1 {
 		return fmt.Errorf(
 			"eest_fixtures: cannot combine modes (release, fixtures_url, " +
-				"artifact, local_dir, local_tarball are mutually exclusive)",
+				"artifact, local_dir, local_tarball, r2_bucket are mutually exclusive)",
 		)
 	}
 
@@ -1126,6 +1176,10 @@ func (e *EESTFixturesSource) validate() error {
 	}
 
 	if err := e.validateFixturesURLParts(); err != nil {
+		return err
+	}
+
+	if err := e.validateFixturesURLs(); err != nil {
 		return err
 	}
 
@@ -1165,6 +1219,17 @@ func (e *EESTFixturesSource) validate() error {
 
 		if err := validateFileExists(e.LocalGenesisTarball, "eest_fixtures.local_genesis_tarball"); err != nil {
 			return err
+		}
+	}
+
+	// Validate R2 bucket mode.
+	if hasR2Bucket {
+		if e.R2BucketStartingBlock == 0 {
+			return fmt.Errorf("eest_fixtures.r2_bucket_starting_block is required")
+		}
+
+		if e.R2BucketBlocks == 0 {
+			return fmt.Errorf("eest_fixtures.r2_bucket_blocks must be at least 1")
 		}
 	}
 
@@ -1209,6 +1274,10 @@ func validateFileExists(path, field string) error {
 
 // DefaultEESTFixturesSubdir is the default subdirectory within the fixtures tarball.
 const DefaultEESTFixturesSubdir = "fixtures/blockchain_tests_engine_x"
+
+// DefaultR2BucketFixturesSubdir is the default subdirectory within an R2 bucket
+// batch archive.
+const DefaultR2BucketFixturesSubdir = "blockchain_tests"
 
 // GitSourceV2 defines a git repository source for tests with step-based structure.
 type GitSourceV2 struct {
@@ -2491,6 +2560,11 @@ func (c *Config) applyDefaults() {
 
 	if c.Runner.Client.Config.Genesis == nil {
 		c.Runner.Client.Config.Genesis = make(map[string]string, 6)
+	}
+
+	if eest := c.Runner.Benchmark.Tests.Source.EESTFixtures; eest != nil &&
+		eest.UseR2Bucket() && eest.FixturesSubdir == "" {
+		eest.FixturesSubdir = DefaultR2BucketFixturesSubdir
 	}
 
 	if c.Runner.Benchmark.ResultsUpload != nil &&

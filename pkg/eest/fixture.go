@@ -16,6 +16,12 @@ const SupportedFixtureFormat = "blockchain_test_engine_x"
 // place, and EngineNewPayloads carry the benchmark block.
 const SupportedStatefulFixtureFormat = "blockchain_test_stateful_engine"
 
+// SupportedStatelessFixtureFormat is the classic blockchain-test format, whose
+// blocks carry statelessInputBytes/statelessOutputBytes at stateless-capable
+// forks. These fixtures convert to engine_proveStatelessValidator calls and need
+// no genesis: the stateless input encodes the whole pre-state.
+const SupportedStatelessFixtureFormat = "blockchain_test"
+
 // Fixture represents a single EEST test fixture.
 type Fixture struct {
 	Info               *FixtureInfo        `json:"_info"`
@@ -30,6 +36,23 @@ type Fixture struct {
 	SnapshotBlockHash      string              `json:"snapshotBlockHash"`
 	StartBlockHash         string              `json:"startBlockHash"`
 	LastBlockHash          string              `json:"lastblockhash"`
+
+	// Blockchain-test fields (only set for SupportedStatelessFixtureFormat).
+	Config *FixtureConfig  `json:"config"`
+	Blocks []*FixtureBlock `json:"blocks"`
+}
+
+// FixtureConfig carries the chain configuration of a blockchain-test fixture.
+type FixtureConfig struct {
+	ChainID string `json:"chainid"`
+}
+
+// FixtureBlock is one block of a blockchain-test fixture. Only the fields the
+// stateless conversion reads are modeled.
+type FixtureBlock struct {
+	BlockHeader          *BlockHeader `json:"blockHeader"`
+	StatelessInputBytes  string       `json:"statelessInputBytes"`
+	StatelessOutputBytes string       `json:"statelessOutputBytes"`
 }
 
 // StatefulPreRun is a shared pre_run file referenced by stateful fixtures via
@@ -63,10 +86,27 @@ type FixtureMetadata struct {
 	// EngineNewPayloads block: OpcodeCounts[i] is the count for
 	// EngineNewPayloads[i], or nil when its trace was unavailable.
 	OpcodeCounts []map[string]int `json:"opcode_counts,omitempty"`
+	// A stateless fixture carries opcode_count_per_block in place of
+	// opcode_counts. The sibling opcode_count field is deliberately not
+	// modeled because it sums every block, while only the benchmark block is
+	// proven.
+	OpcodeCountPerBlock []map[string]int `json:"opcode_count_per_block,omitempty"`
+	TargetOpcode        string           `json:"target_opcode,omitempty"`
 	// BenchmarkGasUsed is the gas the benchmark transactions use. EEST writes
 	// it for a fixture whose block the client must reject: such a block has
 	// no receipts, and its header gasUsed may be the corrupted field.
 	BenchmarkGasUsed *uint64 `json:"benchmark_gas_used,omitempty"`
+	// WitnessGenerator is written by the stateless inputs catalog in place of
+	// fixture-format. Its fixtures are blockchain tests of one live block whose
+	// header omits the hash, so the hash is read from here.
+	WitnessGenerator *WitnessGeneratorMetadata `json:"witness_generator,omitempty"`
+}
+
+// WitnessGeneratorMetadata identifies the block a catalog fixture was collected
+// from. The slot orders the blocks a reorged height carries.
+type WitnessGeneratorMetadata struct {
+	BlockHash  string `json:"blockHash"`
+	SlotNumber uint64 `json:"slotNumber"`
 }
 
 // AggregatedOpcodeCount returns the fixture's per-opcode execution counts as a
@@ -109,6 +149,10 @@ func (f *Fixture) IsSupportedFormat() bool {
 		return false
 	}
 
+	if f.IsStateless() {
+		return true
+	}
+
 	return f.Info.FixtureFormat == SupportedFixtureFormat ||
 		f.Info.FixtureFormat == SupportedStatefulFixtureFormat
 }
@@ -117,6 +161,53 @@ func (f *Fixture) IsSupportedFormat() bool {
 // replays against a snapshot datadir and carries no genesis.
 func (f *Fixture) IsStateful() bool {
 	return f.Info != nil && f.Info.FixtureFormat == SupportedStatefulFixtureFormat
+}
+
+// IsStateless reports whether the fixture uses the blockchain-test format
+// whose blocks may carry stateless validation bytes. A witness generator
+// fixture declares no format and is recognized by its metadata.
+func (f *Fixture) IsStateless() bool {
+	if f.Info == nil {
+		return false
+	}
+
+	return f.Info.FixtureFormat == SupportedStatelessFixtureFormat ||
+		(f.Info.FixtureFormat == "" && f.Info.Metadata != nil && f.Info.Metadata.WitnessGenerator != nil)
+}
+
+// StatelessBlockHash returns the benchmark block's hash, from the header when
+// present and otherwise from the witness generator metadata.
+func (f *Fixture) StatelessBlockHash() string {
+	if len(f.Blocks) == 0 {
+		return ""
+	}
+
+	block := f.Blocks[len(f.Blocks)-1]
+	if block.BlockHeader != nil && block.BlockHeader.Hash != "" {
+		return block.BlockHeader.Hash
+	}
+
+	if f.Info != nil && f.Info.Metadata != nil && f.Info.Metadata.WitnessGenerator != nil {
+		return f.Info.Metadata.WitnessGenerator.BlockHash
+	}
+
+	return ""
+}
+
+// StatelessOpcodeCount returns the benchmark block's opcode counts from
+// _info.metadata, nil when absent or when the per-block list does not line up
+// with the blocks.
+func (f *Fixture) StatelessOpcodeCount() map[string]int {
+	if f.Info == nil || f.Info.Metadata == nil || len(f.Blocks) == 0 {
+		return nil
+	}
+
+	perBlock := f.Info.Metadata.OpcodeCountPerBlock
+	if len(perBlock) != len(f.Blocks) {
+		return nil
+	}
+
+	return perBlock[len(f.Blocks)-1]
 }
 
 // BlockHeader represents an Ethereum block header.

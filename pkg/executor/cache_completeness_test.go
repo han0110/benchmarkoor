@@ -225,7 +225,8 @@ func TestEESTCacheReDownloadsUntilComplete(t *testing.T) {
 		GenesisURL:    srv.URL + "/genesis.tar.gz",
 	}
 
-	marker := filepath.Join(cacheDir, "eest", hashRepoURL(cfg.GitHubRepo), cfg.GitHubRelease, ".complete")
+	cacheKey := cfg.GitHubRelease + "-" + hashRepoURL(cfg.FixturesURL+"\n"+cfg.GenesisURL)
+	marker := filepath.Join(cacheDir, "eest", hashRepoURL(cfg.GitHubRepo), cacheKey, ".complete")
 
 	newSource := func() *EESTSource {
 		return NewEESTSource(quietLog(), cfg, cacheDir, nil, "")
@@ -262,5 +263,74 @@ func TestEESTCacheReDownloadsUntilComplete(t *testing.T) {
 
 	if got := atomic.LoadInt64(&genesisServed); got != 1 {
 		t.Fatalf("complete cache was re-downloaded; genesis served %d times", got)
+	}
+}
+
+// A GitHub Actions artifact entry of fixtures_urls goes through the artifact
+// download, which needs a token.
+func TestEESTFixturesURLsArtifactEntry(t *testing.T) {
+	source := NewEESTSource(quietLog(), &config.EESTFixturesSource{FixturesURLs: []string{
+		"https://github.com/ethpandaops/benchmarkoor/actions/runs/1/artifacts/2",
+	}}, t.TempDir(), nil, "")
+
+	_, err := source.Prepare(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "GitHub token is required") {
+		t.Fatalf("Prepare error = %v, want the missing token of the artifact download", err)
+	}
+}
+
+// Every fixtures_urls tarball is extracted into one fixtures directory, and each
+// distinct URL list gets its own cache, in release mode and in URL mode alike.
+func TestEESTFixturesURLsCachesPerList(t *testing.T) {
+	subdir := config.DefaultEESTFixturesSubdir
+	tarballs := map[string][]byte{
+		"/a.tar.gz":       dirTarGz(t, subdir, subdir+"/a"),
+		"/b.tar.gz":       dirTarGz(t, subdir, subdir+"/b"),
+		"/genesis.tar.gz": dirTarGz(t),
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(tarballs[r.URL.Path])
+	}))
+	defer srv.Close()
+
+	cacheDir := t.TempDir()
+	a, b := srv.URL+"/a.tar.gz", srv.URL+"/b.tar.gz"
+
+	prepare := func(cfg *config.EESTFixturesSource) *EESTSource {
+		t.Helper()
+
+		source := NewEESTSource(quietLog(), cfg, cacheDir, nil, "")
+		if _, err := source.Prepare(context.Background()); err != nil {
+			t.Fatalf("Prepare failed: %v", err)
+		}
+
+		return source
+	}
+
+	for _, release := range []string{"v1", ""} {
+		newConfig := func(urls ...string) *config.EESTFixturesSource {
+			cfg := &config.EESTFixturesSource{FixturesURLs: urls}
+			if release != "" {
+				cfg.GitHubRepo, cfg.GitHubRelease, cfg.GenesisURL = "owner/repo", release, srv.URL+"/genesis.tar.gz"
+			}
+
+			return cfg
+		}
+
+		both := prepare(newConfig(a, b))
+		onlyA := prepare(newConfig(a))
+
+		if both.fixturesDir == onlyA.fixturesDir {
+			t.Fatalf("release %q: different fixtures_urls lists share cache %s", release, both.fixturesDir)
+		}
+
+		if !exists(filepath.Join(both.fixturesDir, subdir, "a")) || !exists(filepath.Join(both.fixturesDir, subdir, "b")) {
+			t.Fatalf("release %q: both tarballs must be extracted into %s", release, both.fixturesDir)
+		}
+
+		if exists(filepath.Join(onlyA.fixturesDir, subdir, "b")) {
+			t.Fatalf("release %q: a single-tarball cache holds the other tarball", release)
+		}
 	}
 }

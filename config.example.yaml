@@ -196,6 +196,11 @@ runner:
     #     #   # fixtures_subdir: fixtures/blockchain_tests_engine_x  # default
     #     #   # Optional: Override URLs for fixtures/genesis tarballs.
     #     #   # fixtures_url: https://example.com/fixtures_benchmark.tar.gz
+    #     #   # Optional: Extract more than one fixtures tarball, in order, into
+    #     #   # the same fixtures directory. It replaces fixtures_url.
+    #     #   # fixtures_urls:
+    #     #   #   - https://example.com/fixtures_a.tar.gz
+    #     #   #   - https://example.com/fixtures_b.tar.gz
     #     #   # genesis_url: https://example.com/benchmark_genesis.tar.gz
     #
     #     # Option 4b: EEST fixtures from GitHub Actions artifacts.
@@ -239,6 +244,18 @@ runner:
     #     #   local_fixtures_tarball: /home/user/eest-output/fixtures_benchmark.tar.gz
     #     #   local_genesis_tarball: /home/user/eest-output/benchmark_genesis.tar.gz
     #     #   # fixtures_subdir also works with local tarballs
+    #
+    #     # Option 4e: EEST fixtures from an R2 bucket (a stateless inputs catalog).
+    #     # The bucket serves manifest.json, which names a batch index, and every
+    #     # batch is a tar.zst archive of consecutive live blocks. Only the batches
+    #     # covering r2_bucket_blocks heights from r2_bucket_starting_block are
+    #     # downloaded, every height must have a fixture, and a reorged height
+    #     # contributes only the block in its latest slot.
+    #     # eest_fixtures:
+    #     #   r2_bucket_url: https://pub-afa6b160acfb4919bda1d0e2a00b5b77.r2.dev/testnets/sepolia
+    #     #   r2_bucket_starting_block: 11856500
+    #     #   r2_bucket_blocks: 300
+    #     #   fixtures_subdir: blockchain_tests_engine
     #
     #   # Optional: External opcode metadata for the test suite.
     #   # A JSON file mapping test names to opcode counts: {"test_name": {"OPCODE": count, ...}}

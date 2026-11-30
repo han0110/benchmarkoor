@@ -469,6 +469,7 @@ tests:
 | `github_release` | string | Yes* | - | Release tag (e.g., `test-benchmark@v0.0.9`) |
 | `fixtures_subdir` | string | No | `fixtures/blockchain_tests_engine_x` | Subdirectory within the extracted fixtures to search |
 | `fixtures_url` | string | No | Auto-generated | **Standalone source** (when `github_release` is unset): a release/plain `.tar.gz` URL, **or** a GitHub Actions artifact URL (`github.com/<owner>/<repo>/actions/runs/<run>/artifacts/<id>` — needs `runner.github_token`; its inner `.tar.gz` is auto-extracted). No genesis is fetched. Combine with `fixtures_subdir`. When `github_release` is set, it instead overrides the release tarball URL. |
+| `fixtures_urls` | []string | No | - | A list of `.tar.gz` URLs that replaces `fixtures_url`. The runner extracts each tarball in order into the same fixtures directory. It is a standalone source when `github_release` is unset, and it overrides the release fixtures tarball when `github_release` is set. An entry of a standalone source can also be a GitHub Actions artifact URL. Mutually exclusive with `fixtures_url` and `fixtures_url_parts`. |
 | `fixtures_url_parts` | []string | No | - | Split form of a standalone `fixtures_url`: the ordered `.part-NNN` URLs of one `.tar.gz` that exceeded a host's asset cap (GitHub caps a release asset at 2 GB). The parts are streamed back to back through one gzip reader, so the reassembled tarball never touches disk. Mutually exclusive with `fixtures_url`; not valid with `github_release`. |
 | `genesis_url` | string | No | Auto-generated | Override URL for genesis tarball (release mode) |
 
@@ -555,7 +556,7 @@ tests:
 | `genesis_artifact_run_id` | string | No | Latest | Specific workflow run ID for genesis artifact |
 | `fixtures_subdir` | string | No | `fixtures/blockchain_tests_engine_x` | Subdirectory within the fixtures to search |
 
-*Either `github_release`, `fixtures_artifact_name`, `local_fixtures_dir`/`local_genesis_dir`, or `local_fixtures_tarball`/`local_genesis_tarball` is required. Only one mode can be used at a time.
+*Either `github_release`, `fixtures_url`, `fixtures_artifact_name`, `local_fixtures_dir`/`local_genesis_dir`, `local_fixtures_tarball`/`local_genesis_tarball`, or `r2_bucket_url` is required. Only one mode can be used at a time.
 
 ###### From Local Directories
 
@@ -605,9 +606,33 @@ tests:
 
 `github_repo` is not required for local modes.
 
+###### From an R2 Bucket
+
+A stateless inputs catalog publishes live network blocks as EEST fixtures in an R2 bucket. The bucket serves `manifest.json`, which names the batch index, and each batch is a `tar.zst` archive of consecutive blocks. Only the batches that cover the configured block range are downloaded, and the run fails when a height in the range has no fixture. A reorged height carries more than one block, and only the block in the latest slot is benchmarked. Archives stay in the cache after extraction, keyed by the bucket URL, and the blocks inside the range are extracted next to them into a directory keyed by the range.
+
+```yaml
+tests:
+  source:
+    eest_fixtures:
+      r2_bucket_url: https://pub-afa6b160acfb4919bda1d0e2a00b5b77.r2.dev/testnets/sepolia
+      r2_bucket_starting_block: 11856500
+      r2_bucket_blocks: 300
+      fixtures_subdir: blockchain_tests_engine
+```
+
+| Option | Type | Required | Default | Description |
+|--------|------|----------|---------|-------------|
+| `r2_bucket_url` | string | Yes | - | Bucket URL that serves `manifest.json` and the batch index it names |
+| `r2_bucket_starting_block` | integer | Yes | - | First block to benchmark, at least 1 |
+| `r2_bucket_blocks` | integer | Yes | - | Number of consecutive heights to benchmark, at least 1 |
+| `fixtures_subdir` | string | No | `blockchain_tests` | Subdirectory within a batch archive to search |
+
+Each block converts to one `engine_proveStatelessValidator` call. A catalog fixture carries its stateless input either in `blocks` under `blockchain_tests` or in `engineNewPayloads` under `blockchain_tests_engine`, and `fixtures_subdir` selects the directory. The catalog fixtures carry no opcode counts, so the suite reports none unless `tests.opcode_source` supplies them. `tests.filter` still applies to the fixture names, for example `filter: "block_11856550_"`.
+
 **Key features:**
 - Automatically downloads and caches fixtures from GitHub releases or artifacts
 - Supports local directories and local `.tar.gz` tarballs for offline/development use
+- Downloads only the batches of an R2 bucket catalog that cover the configured block range
 - Converts EEST fixture format to `engine_newPayloadV{1-4}` + `engine_forkchoiceUpdatedV{1,3}` calls
 - Only includes fixtures with `fixture-format: blockchain_test_engine_x`
 - Auto-resolves genesis files per client type from the release/artifact/local source

@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,9 @@ import (
 	"github.com/ethpandaops/benchmarkoor/pkg/eest"
 	"github.com/sirupsen/logrus"
 )
+
+// errTarballNotFound reports a tarball URL answering 404.
+var errTarballNotFound = errors.New("tarball not found")
 
 // EESTSource provides tests from EEST fixtures in GitHub releases or artifacts.
 type EESTSource struct {
@@ -76,6 +80,12 @@ func (s *EESTSource) Prepare(ctx context.Context) (*PreparedSource, error) {
 	// Actions artifact URL. Downloads + extracts to cache; no genesis.
 	if s.cfg.UseFixturesURL() {
 		return s.prepareFromURL(ctx)
+	}
+
+	// Handle R2 bucket mode, a batched catalog of live blocks. Downloads only
+	// the batches covering the configured block range, and no genesis.
+	if s.cfg.UseR2Bucket() {
+		return s.prepareFromR2Bucket(ctx)
 	}
 
 	// Build cache path based on source type.
@@ -140,6 +150,12 @@ func (s *EESTSource) Prepare(ctx context.Context) (*PreparedSource, error) {
 	} else {
 		// For releases, use the release tag.
 		cacheBase = filepath.Join(s.cacheDir, "eest", repoHash, s.cfg.GitHubRelease)
+		// A hash of the URL overrides keeps different tarballs of one release
+		// in different caches.
+		if s.cfg.FixturesURL != "" || len(s.cfg.FixturesURLs) > 0 || s.cfg.GenesisURL != "" {
+			fixturesKey := s.cfg.FixturesURL + strings.Join(s.cfg.FixturesURLs, "\n")
+			cacheBase += "-" + hashRepoURL(fixturesKey+"\n"+s.cfg.GenesisURL)
+		}
 	}
 
 	s.fixturesDir = filepath.Join(cacheBase, "fixtures")
@@ -198,6 +214,12 @@ func (s *EESTSource) downloadAndExtract(ctx context.Context, cacheBase string) e
 
 	// Build download URLs.
 	fixturesURL := s.cfg.FixturesURL
+	// fixtures_urls replaces the single fixtures tarball with an ordered list.
+	var moreFixturesURLs []string
+	if len(s.cfg.FixturesURLs) > 0 {
+		fixturesURL, moreFixturesURLs = s.cfg.FixturesURLs[0], s.cfg.FixturesURLs[1:]
+	}
+
 	if fixturesURL == "" {
 		fixturesURL = fmt.Sprintf(
 			"https://github.com/%s/releases/download/%s/fixtures_benchmark.tar.gz",
@@ -220,11 +242,22 @@ func (s *EESTSource) downloadAndExtract(ctx context.Context, cacheBase string) e
 		return fmt.Errorf("extracting fixtures: %w", err)
 	}
 
-	// Download and extract genesis.
+	if err := s.downloadAndExtractFixturesURLs(ctx, moreFixturesURLs); err != nil {
+		return err
+	}
+
+	// Download and extract genesis. A release without a genesis tarball, such
+	// as a stateless fixtures release, answers 404 and the run proceeds
+	// without one; a client that does need a genesis fails its lifecycle
+	// check instead.
 	s.log.WithField("url", genesisURL).Info("Downloading genesis tarball")
 
 	if err := s.downloadAndExtractTarball(ctx, genesisURL, s.genesisDir); err != nil {
-		return fmt.Errorf("extracting genesis: %w", err)
+		if !errors.Is(err, errTarballNotFound) {
+			return fmt.Errorf("extracting genesis: %w", err)
+		}
+
+		s.log.WithField("url", genesisURL).Warn("Genesis tarball not found; continuing without genesis")
 	}
 
 	return nil
@@ -296,6 +329,10 @@ func (s *EESTSource) fixturesURLCacheKey() string {
 		return strings.Join(s.cfg.FixturesURLParts, "\n")
 	}
 
+	if len(s.cfg.FixturesURLs) > 0 {
+		return strings.Join(s.cfg.FixturesURLs, "\n")
+	}
+
 	return s.cfg.FixturesURL
 }
 
@@ -337,6 +374,10 @@ func (s *EESTSource) downloadFromURL(ctx context.Context) error {
 		return fmt.Errorf("creating fixtures directory: %w", err)
 	}
 
+	if len(s.cfg.FixturesURLs) > 0 {
+		return s.downloadAndExtractFixturesURLs(ctx, s.cfg.FixturesURLs)
+	}
+
 	url := s.cfg.FixturesURL
 
 	if owner, repo, artifactID, ok := parseGitHubArtifactURL(url); ok {
@@ -372,6 +413,32 @@ func (s *EESTSource) downloadFromURL(ctx context.Context) error {
 
 	if err := s.downloadAndExtractTarball(ctx, url, s.fixturesDir); err != nil {
 		return fmt.Errorf("downloading fixtures tarball: %w", err)
+	}
+
+	return nil
+}
+
+// downloadAndExtractFixturesURLs extracts each fixtures tarball in order into
+// s.fixturesDir. An entry can also be a GitHub Actions artifact URL.
+func (s *EESTSource) downloadAndExtractFixturesURLs(ctx context.Context, fixturesURLs []string) error {
+	for _, fixturesURL := range fixturesURLs {
+		if owner, repo, artifactID, ok := parseGitHubArtifactURL(fixturesURL); ok {
+			if err := s.downloadArtifactZip(ctx, owner+"/"+repo, artifactID, s.fixturesDir); err != nil {
+				return fmt.Errorf("downloading artifact: %w", err)
+			}
+
+			if err := s.extractInnerTarballs(ctx, s.fixturesDir); err != nil {
+				return fmt.Errorf("extracting inner tarballs: %w", err)
+			}
+
+			continue
+		}
+
+		s.log.WithField("url", fixturesURL).Info("Downloading fixtures tarball")
+
+		if err := s.downloadAndExtractTarball(ctx, fixturesURL, s.fixturesDir); err != nil {
+			return fmt.Errorf("extracting fixtures: %w", err)
+		}
 	}
 
 	return nil
@@ -743,6 +810,12 @@ func openURL(ctx context.Context, url string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("downloading %s: %w", url, err)
 	}
 
+	if resp.StatusCode == http.StatusNotFound {
+		_ = resp.Body.Close()
+
+		return nil, fmt.Errorf("downloading %s: unexpected status code: %d: %w", url, resp.StatusCode, errTarballNotFound)
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
 
@@ -940,7 +1013,10 @@ func (s *EESTSource) discoverTests() (*PreparedSource, error) {
 
 			var converted *eest.ConvertedTest
 
-			if fixture.IsStateful() {
+			switch {
+			case fixture.IsStateless():
+				converted, err = eest.ConvertStatelessFixture(name, fixture)
+			case fixture.IsStateful():
 				preRun := preRuns[fixture.StartBlockHash]
 				if preRun == nil && statefulPreRunMissing(fixture) {
 					s.log.WithFields(logrus.Fields{
@@ -953,8 +1029,17 @@ func (s *EESTSource) discoverTests() (*PreparedSource, error) {
 				}
 
 				converted, err = eest.ConvertStatefulFixture(name, fixture, preRun)
-			} else {
+			default:
 				converted, err = eest.ConvertFixture(name, fixture)
+			}
+
+			if errors.Is(err, eest.ErrNoStatelessInput) {
+				s.log.WithFields(logrus.Fields{
+					"file":    path,
+					"fixture": name,
+				}).Debug("Skipping fixture whose benchmark block carries no stateless input")
+
+				continue
 			}
 
 			if err != nil {
@@ -982,6 +1067,16 @@ func (s *EESTSource) discoverTests() (*PreparedSource, error) {
 				EESTInfo: fixture.Info,
 			}
 
+			// Only the benchmark block of a stateless fixture is proven, so its
+			// per-block entry holds the counts matching the measured work.
+			// Lifting it into the same field external opcode data uses keeps the
+			// suite output shaped like every other source, and drops the consumed
+			// list from the embedded _info. A later loadOpcodes still wins.
+			if counts := fixture.StatelessOpcodeCount(); counts != nil {
+				test.OpcodeCount = counts
+				fixture.Info.Metadata.OpcodeCountPerBlock = nil
+			}
+
 			// Create setup step if there are setup lines.
 			if len(converted.SetupLines) > 0 {
 				test.Setup = &StepFile{
@@ -998,6 +1093,13 @@ func (s *EESTSource) discoverTests() (*PreparedSource, error) {
 					Provider:   &linesProvider{lines: converted.TestLines},
 					Rejections: converted.Rejections,
 				}
+			}
+
+			// The line of a stateless step carries the whole witness, so the
+			// step converts its fixture again when read instead of holding
+			// the line of every test at once.
+			if fixture.IsStateless() {
+				test.Test.Provider = &statelessFixtureProvider{path: path, name: name}
 			}
 
 			result.Tests = append(result.Tests, test)
@@ -1157,6 +1259,7 @@ func (s *EESTSource) GetSourceInfo() (*SuiteSource, error) {
 			GitHubRepo:            s.cfg.GitHubRepo,
 			GitHubRelease:         s.cfg.GitHubRelease,
 			FixturesURL:           s.cfg.FixturesURL,
+			FixturesURLs:          s.cfg.FixturesURLs,
 			FixturesURLParts:      s.cfg.FixturesURLParts,
 			GenesisURL:            s.cfg.GenesisURL,
 			FixturesSubdir:        fixturesSubdir,
@@ -1168,6 +1271,9 @@ func (s *EESTSource) GetSourceInfo() (*SuiteSource, error) {
 			LocalGenesisDir:       s.cfg.LocalGenesisDir,
 			LocalFixturesTarball:  s.cfg.LocalFixturesTarball,
 			LocalGenesisTarball:   s.cfg.LocalGenesisTarball,
+			R2BucketURL:           s.cfg.R2BucketURL,
+			R2BucketStartingBlock: s.cfg.R2BucketStartingBlock,
+			R2BucketBlocks:        s.cfg.R2BucketBlocks,
 		},
 	}, nil
 }
@@ -1360,6 +1466,7 @@ type EESTSourceInfo struct {
 	GitHubRepo       string   `json:"github_repo,omitempty"`
 	GitHubRelease    string   `json:"github_release,omitempty"`
 	FixturesURL      string   `json:"fixtures_url,omitempty"`
+	FixturesURLs     []string `json:"fixtures_urls,omitempty"`
 	FixturesURLParts []string `json:"fixtures_url_parts,omitempty"`
 	GenesisURL       string   `json:"genesis_url,omitempty"`
 	FixturesSubdir   string   `json:"fixtures_subdir,omitempty"`
@@ -1373,4 +1480,8 @@ type EESTSourceInfo struct {
 	LocalGenesisDir      string `json:"local_genesis_dir,omitempty"`
 	LocalFixturesTarball string `json:"local_fixtures_tarball,omitempty"`
 	LocalGenesisTarball  string `json:"local_genesis_tarball,omitempty"`
+	// R2 bucket fields.
+	R2BucketURL           string `json:"r2_bucket_url,omitempty"`
+	R2BucketStartingBlock uint64 `json:"r2_bucket_starting_block,omitempty"`
+	R2BucketBlocks        uint64 `json:"r2_bucket_blocks,omitempty"`
 }
