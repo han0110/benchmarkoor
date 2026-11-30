@@ -8,7 +8,7 @@ import { ColorScaleLegend } from '@/components/shared/ColorScaleLegend'
 import { Modal } from '@/components/shared/Modal'
 import { TestNavControls } from '@/components/shared/TestNavControls'
 import { TestHistoryLink } from '@/components/shared/TestHistoryLink'
-import { useTestNavigation } from '@/hooks/useTestNavigation'
+import { type TestNavigation, useTestNavigation } from '@/hooks/useTestNavigation'
 import { TestName } from '@/components/shared/TestName'
 import { compileQuery, testNameMatches, toggleSearchTerm } from '@/utils/eestNameFilter'
 import { TimeBreakdown } from './TimeBreakdown'
@@ -473,14 +473,6 @@ export function TestHeatmap({
   const threshold = thresholdProp ?? DEFAULT_THRESHOLD
   const slowMs = slowMsProp ?? DEFAULT_SLOW_MS
   const [tooltip, setTooltip] = useState<{ test: TestData; x: number; y: number } | null>(null)
-  const [opcodeSort, setOpcodeSort] = useState<OpcodeSortMode>('count')
-  const [activeStepTabLocal, setActiveStepTabLocal] = useState<'test' | 'setup' | 'cleanup'>('test')
-  const activeStepTab = activeStepTabProp ?? activeStepTabLocal
-  const setActiveStepTab = (tab: 'test' | 'setup' | 'cleanup') => {
-    setActiveStepTabLocal(tab)
-    onActiveStepTabChange?.(tab)
-  }
-  const { data: blockLogs } = useBlockLogs(runId)
 
   // Pop-in stagger state for newly-completed tiles. Populated below by
   // an effect that diffs the latest testData against the previous
@@ -1103,9 +1095,77 @@ export function TestHeatmap({
         </div>
       )}
 
+      <RunTestDetailModal
+        tests={tests}
+        suiteTests={suiteTests}
+        opcodeDiffByTest={opcodeDiffByTest}
+        runId={runId}
+        suiteHash={suiteHash}
+        selectedTest={selectedTest}
+        searchQuery={searchQuery}
+        postTestRPCCalls={postTestRPCCalls}
+        onSelectedTestChange={onSelectedTestChange}
+        onSearchChange={onSearchChange}
+        activeStepTab={activeStepTabProp}
+        onActiveStepTabChange={onActiveStepTabChange}
+        expandedExecRows={expandedExecRows}
+        onExpandedExecRowsChange={onExpandedExecRowsChange}
+        threshold={threshold}
+        slowMs={slowMs}
+        navigation={navigation}
+      />
+    </div>
+  )
+}
+
+export function RunTestDetailModal({
+  tests,
+  suiteTests,
+  opcodeDiffByTest,
+  runId,
+  suiteHash,
+  selectedTest,
+  searchQuery = '',
+  postTestRPCCalls,
+  onSelectedTestChange,
+  onSearchChange,
+  activeStepTab: activeStepTabProp,
+  onActiveStepTabChange,
+  expandedExecRows,
+  onExpandedExecRowsChange,
+  threshold = DEFAULT_THRESHOLD,
+  slowMs = DEFAULT_SLOW_MS,
+  navigation,
+}: Pick<TestHeatmapProps, 'tests' | 'suiteTests' | 'opcodeDiffByTest' | 'runId' | 'suiteHash' | 'selectedTest' | 'searchQuery' | 'postTestRPCCalls' | 'onSelectedTestChange' | 'onSearchChange' | 'activeStepTab' | 'onActiveStepTabChange' | 'expandedExecRows' | 'onExpandedExecRowsChange' | 'threshold' | 'slowMs'> & { navigation?: TestNavigation }) {
+  const [opcodeSort, setOpcodeSort] = useState<OpcodeSortMode>('count')
+  const [activeStepTabLocal, setActiveStepTabLocal] = useState<'test' | 'setup' | 'cleanup'>('test')
+  const activeStepTab = activeStepTabProp ?? activeStepTabLocal
+  const setActiveStepTab = (tab: 'test' | 'setup' | 'cleanup') => {
+    setActiveStepTabLocal(tab)
+    onActiveStepTabChange?.(tab)
+  }
+  const { data: blockLogs } = useBlockLogs(runId)
+
+  const executionOrder = useMemo(() => {
+    if (!suiteTests) return new Map<string, number>()
+    return new Map(suiteTests.map((test, index) => [test.name, index + 1]))
+  }, [suiteTests])
+
+  const genesisMap = useMemo(() => {
+    if (!suiteTests) return new Map<string, string>()
+    const m = new Map<string, string>()
+    for (const test of suiteTests) {
+      if (test.genesis) m.set(test.name, test.genesis)
+    }
+    return m
+  }, [suiteTests])
+
+  return (
+    <>
       {/* Test Detail Modal */}
-      {selectedTest && tests[selectedTest] && (() => {
-        const entry = tests[selectedTest]
+      {selectedTest && (tests[selectedTest] || !runId) && (() => {
+        // Without a run, the modal shows the suite details of any test.
+        const entry: TestEntry | undefined = tests[selectedTest]
         return (
           <Modal
             isOpen={!!selectedTest}
@@ -1132,7 +1192,7 @@ export function TestHeatmap({
                     />
                   </div>
                 </div>
-                {entry.dir && (
+                {entry?.dir && (
                   <div>
                     <div className="text-xs/5 font-medium text-gray-500 dark:text-gray-400">Directory</div>
                     <div className="flex items-center gap-2 text-sm/6 text-gray-900 dark:text-gray-100">
@@ -1178,7 +1238,7 @@ export function TestHeatmap({
               {blockLogs?.[selectedTest] && (
                 <BlockLogDetails blockLog={blockLogs[selectedTest]} threshold={threshold} slowMs={slowMs} />
               )}
-              {suiteHash && entry.steps && (() => {
+              {suiteHash && entry?.steps && (() => {
                 const steps = [
                   { key: 'test' as const, label: 'Test', step: entry.steps.test },
                   { key: 'setup' as const, label: 'Setup', step: entry.steps.setup },
@@ -1258,6 +1318,6 @@ export function TestHeatmap({
           </Modal>
         )
       })()}
-    </div>
+    </>
   )
 }
