@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { Flame, Timer } from 'lucide-react'
-import type { RunResult, SuiteTest, AggregatedStats } from '@/api/types'
+import type { SuiteTest, AggregatedStats } from '@/api/types'
 import { type StepTypeOption, getAggregatedStats } from '@/pages/RunDetailPage'
 import { type ChartType, type CompareRun, type LabelMode, type ZoomRange, RUN_SLOTS, formatRunLabel } from './constants'
 import { type HeatmapMetric } from './heatmapColor'
@@ -86,36 +86,49 @@ interface MetricDataPoint {
   testIndex: number
   testOrder: number
   testName: string
-  value: number
+  value: number | null
   // The value is the time the client took to reject the test's payloads.
   rejected: boolean
 }
 
+/** Map every run onto one test list, so a test missing from one run leaves a gap rather than shifting its remaining points. */
 function buildMetricData(
-  result: RunResult,
+  runs: CompareRun[],
   suiteTests: SuiteTest[] | undefined,
   stepFilter: StepTypeOption[],
   metric: HeatmapMetric,
   nameFilter?: (name: string) => boolean,
-): MetricDataPoint[] {
+): MetricDataPoint[][] {
   const suiteOrder = new Map<string, number>()
   if (suiteTests) {
     suiteTests.forEach((t, i) => suiteOrder.set(t.name, i + 1))
   }
 
   const valueOf = METRIC_META[metric].value
-  const entries: { name: string; order: number; value: number; rejected: boolean }[] = []
-  for (const [name, entry] of Object.entries(result.tests)) {
-    if (nameFilter && !nameFilter(name)) continue
-    const stats = getAggregatedStats(entry, stepFilter)
-    const value = valueOf(stats)
-    if (value === undefined) continue
-    const order = suiteOrder.get(name) ?? (parseInt(entry.dir, 10) || 0)
-    entries.push({ name, order, value, rejected: isRejectedOnly(stats) })
-  }
+  const orderByName = new Map<string, number>()
+  const entriesPerRun = runs.map((run) => {
+    const entryByName = new Map<string, { value: number; rejected: boolean }>()
+    for (const [name, entry] of Object.entries(run.result?.tests ?? {})) {
+      if (nameFilter && !nameFilter(name)) continue
+      const stats = getAggregatedStats(entry, stepFilter)
+      const value = valueOf(stats)
+      if (value === undefined) continue
+      entryByName.set(name, { value, rejected: isRejectedOnly(stats) })
+      if (!orderByName.has(name)) orderByName.set(name, suiteOrder.get(name) ?? (parseInt(entry.dir, 10) || 0))
+    }
+    return entryByName
+  })
 
-  entries.sort((a, b) => a.order - b.order)
-  return entries.map((e, i) => ({ testIndex: i + 1, testOrder: e.order, testName: e.name, value: e.value, rejected: e.rejected }))
+  const unifiedTests = [...orderByName].sort((a, b) => a[1] - b[1])
+  return entriesPerRun.map((entryByName) =>
+    unifiedTests.map(([name, order], i) => ({
+      testIndex: i + 1,
+      testOrder: order,
+      testName: name,
+      value: entryByName.get(name)?.value ?? null,
+      rejected: entryByName.get(name)?.rejected ?? false,
+    })),
+  )
 }
 
 export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testNameFilter, zoomRange: externalZoom, onZoomChange, chartType = 'line', onTestClick, metric = 'mgas', slowMs }: TestMetricChartProps) {
@@ -148,7 +161,7 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
   const onEvents = useMemo(() => ({ datazoom: handleZoom }), [handleZoom])
 
   const pointsPerRun = useMemo(
-    () => runs.map((r) => r.result ? buildMetricData(r.result, suiteTests, stepFilter, metric, testNameFilter) : []),
+    () => buildMetricData(runs, suiteTests, stepFilter, metric, testNameFilter),
     [runs, suiteTests, stepFilter, metric, testNameFilter],
   )
 
@@ -169,7 +182,7 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
     const clientBySeriesName = new Map(runs.map((r) => [`Run ${formatRunLabel(RUN_SLOTS[r.index], r, labelMode)}`, r.config.instance.client]))
     // The slow limit only gets a line when a test comes near it. A limit
     // far above every value would squash the whole chart.
-    const maxValue = Math.max(0, ...pointsPerRun.flatMap((p) => p.map((d) => d.value)))
+    const maxValue = Math.max(0, ...pointsPerRun.flatMap((p) => p.map((d) => d.value ?? 0)))
     const limitMs = metric === 'duration' ? slowMs : undefined
     const limitLine = limitMs !== undefined && limitMs * 1_000_000 <= maxValue
       ? {
@@ -205,17 +218,18 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
         textStyle: { color: textColor },
         extraCssText: 'max-width: 300px; white-space: normal;',
         formatter: (
-          params: Array<{ seriesName: string; color: string; value: [number, number, string, number, number] }>,
+          params: Array<{ seriesName: string; color: string; value: [number, number | null, string, number, number] }>,
         ) => {
-          if (!params.length) return ''
-          const testOrder = params[0].value[3]
-          const testName = params[0].value[2]
+          const visible = params.filter((p) => p.value[1] != null)
+          if (!visible.length) return ''
+          const testOrder = visible[0].value[3]
+          const testName = visible[0].value[2]
           highlightedTestRef.current = testName
           let content = `<strong>Test #${testOrder}</strong>`
           if (testName) content += `<br/><span style="font-size: 10px; color: ${isDark ? '#9ca3af' : '#6b7280'};">${formatTestNameLong(testName, nameMode)}</span>`
           content += '<br/>'
-          params.forEach((p) => {
-            const value = p.value[1]
+          visible.forEach((p) => {
+            const value = p.value[1] as number
             const client = clientBySeriesName.get(p.seriesName)
             const clientImg = client ? `<img src="${getClientLogoUrl(client)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:4px;" />` : ''
             content += `${clientImg}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background-color:${p.color};margin-right:6px;vertical-align:middle;"></span>${p.seriesName}: ${meta.tooltip(value)}${p.value[4] ? ' (time to reject)' : ''}<br/>`
@@ -303,6 +317,7 @@ export function TestMetricChart({ runs, suiteTests, stepFilter, labelMode, testN
         return {
           ...base,
           type: 'line' as const,
+          connectNulls: false,
           smooth: maxLen <= 100,
           showSymbol: maxLen <= 100,
           symbolSize: 4,

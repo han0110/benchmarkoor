@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import { Activity } from 'lucide-react'
-import type { RunResult, SuiteTest } from '@/api/types'
+import type { SuiteTest } from '@/api/types'
 import { type ChartType, type CompareRun, type LabelMode, type ZoomRange, RUN_SLOTS, formatRunLabel } from './constants'
 import { useChartAreaClick } from './useChartAreaClick'
 import { formatTestNameLong } from '@/utils/eestName'
@@ -39,34 +39,45 @@ interface CVDataPoint {
   testIndex: number
   testOrder: number
   testName: string
-  cv: number
+  cv: number | null
 }
 
+/** Map every run onto one test list, so a test missing from one run leaves a gap rather than shifting its remaining points. */
 function buildCVData(
-  result: RunResult,
+  runs: CompareRun[],
   suiteTests: SuiteTest[] | undefined,
-  variance: Record<string, { mgasStddev: number; mgasMean: number }> | undefined,
+  varianceByRunIndex: Map<number, Record<string, { mgasStddev: number; mgasMean: number }>>,
   nameFilter?: (name: string) => boolean,
-): CVDataPoint[] {
-  if (!variance) return []
-
+): CVDataPoint[][] {
   const suiteOrder = new Map<string, number>()
   if (suiteTests) {
     suiteTests.forEach((t, i) => suiteOrder.set(t.name, i + 1))
   }
 
-  const entries: { name: string; order: number; cv: number }[] = []
-  for (const [name, entry] of Object.entries(result.tests)) {
-    if (nameFilter && !nameFilter(name)) continue
-    const v = variance[name]
-    if (!v || v.mgasMean <= 0) continue
-    const cv = (v.mgasStddev / v.mgasMean) * 100
-    const order = suiteOrder.get(name) ?? (parseInt(entry.dir, 10) || 0)
-    entries.push({ name, order, cv })
-  }
+  const orderByName = new Map<string, number>()
+  const cvPerRun = runs.map((run) => {
+    const cvByName = new Map<string, number>()
+    const variance = varianceByRunIndex.get(run.index)
+    if (!variance) return cvByName
+    for (const [name, entry] of Object.entries(run.result?.tests ?? {})) {
+      if (nameFilter && !nameFilter(name)) continue
+      const v = variance[name]
+      if (!v || v.mgasMean <= 0) continue
+      cvByName.set(name, (v.mgasStddev / v.mgasMean) * 100)
+      if (!orderByName.has(name)) orderByName.set(name, suiteOrder.get(name) ?? (parseInt(entry.dir, 10) || 0))
+    }
+    return cvByName
+  })
 
-  entries.sort((a, b) => a.order - b.order)
-  return entries.map((e, i) => ({ testIndex: i + 1, testOrder: e.order, testName: e.name, cv: e.cv }))
+  const unifiedTests = [...orderByName].sort((a, b) => a[1] - b[1])
+  return cvPerRun.map((cvByName) =>
+    unifiedTests.map(([name, order], i) => ({
+      testIndex: i + 1,
+      testOrder: order,
+      testName: name,
+      cv: cvByName.get(name) ?? null,
+    })),
+  )
 }
 
 export function CVComparisonChart({ runs, suiteTests, labelMode, testNameFilter, zoomRange: externalZoom, onZoomChange, chartType = 'line', varianceByRunIndex, onTestClick }: CVComparisonChartProps) {
@@ -98,7 +109,7 @@ export function CVComparisonChart({ runs, suiteTests, labelMode, testNameFilter,
   const onEvents = useMemo(() => ({ datazoom: handleZoom }), [handleZoom])
 
   const pointsPerRun = useMemo(
-    () => runs.map((r) => r.result ? buildCVData(r.result, suiteTests, varianceByRunIndex.get(r.index), testNameFilter) : []),
+    () => buildCVData(runs, suiteTests, varianceByRunIndex, testNameFilter),
     [runs, suiteTests, varianceByRunIndex, testNameFilter],
   )
 
@@ -136,17 +147,18 @@ export function CVComparisonChart({ runs, suiteTests, labelMode, testNameFilter,
         textStyle: { color: textColor },
         extraCssText: 'max-width: 300px; white-space: normal;',
         formatter: (
-          params: Array<{ seriesName: string; color: string; value: [number, number, string, number] }>,
+          params: Array<{ seriesName: string; color: string; value: [number, number | null, string, number] }>,
         ) => {
-          if (!params.length) return ''
-          const testOrder = params[0].value[3]
-          const testName = params[0].value[2]
+          const visible = params.filter((p) => p.value[1] != null)
+          if (!visible.length) return ''
+          const testOrder = visible[0].value[3]
+          const testName = visible[0].value[2]
           highlightedTestRef.current = testName
           let content = `<strong>Test #${testOrder}</strong>`
           if (testName) content += `<br/><span style="font-size: 10px; color: ${isDark ? '#9ca3af' : '#6b7280'};">${formatTestNameLong(testName, nameMode)}</span>`
           content += '<br/>'
-          params.forEach((p) => {
-            const value = p.value[1]
+          visible.forEach((p) => {
+            const value = p.value[1] as number
             const client = clientBySeriesName.get(p.seriesName)
             const clientImg = client ? `<img src="${getClientLogoUrl(client)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:4px;" />` : ''
             content += `${clientImg}<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background-color:${p.color};margin-right:6px;vertical-align:middle;"></span>${p.seriesName}: ${value.toFixed(2)}%<br/>`
@@ -250,6 +262,7 @@ export function CVComparisonChart({ runs, suiteTests, labelMode, testNameFilter,
         return {
           ...base,
           type: 'line' as const,
+          connectNulls: false,
           smooth: maxLen <= 100,
           showSymbol: maxLen <= 100,
           symbolSize: 4,
@@ -331,6 +344,7 @@ export function CVComparisonChart({ runs, suiteTests, labelMode, testNameFilter,
               const below: number[] = []
               const above: number[] = []
               for (const p of points) {
+                if (p.cv === null) continue
                 if (p.cv > threshold) above.push(p.cv)
                 else below.push(p.cv)
               }
