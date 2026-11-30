@@ -93,8 +93,10 @@ export function BlockLogDetails({ blockLog, threshold = DEFAULT_THRESHOLD, slowM
   const textColor = isDark ? '#e5e7eb' : '#374151'
   const subTextColor = isDark ? '#9ca3af' : '#6b7280'
 
-  const { timing, throughput, state_reads, state_writes, cache } = blockLog
-  const hasTiming = timing != null && timing.total_ms != null
+  const { timing, throughput, state_reads, state_writes, cache, clusterReportedProvingTimeMs, statelessInputSize, proofSize } = blockLog
+  // A client that reports only the total has no components to draw.
+  const hasTiming =
+    timing != null && timing.total_ms != null && (timing.execution_ms != null || timing.state_read_ms != null || timing.state_hash_ms != null || timing.commit_ms != null)
   const hasOverhead = hasTiming && timing.state_read_ms != null && timing.state_hash_ms != null && timing.commit_ms != null
   const hasCache = cache != null && cache.account != null && cache.storage != null
   const hasStateOps = state_reads != null && state_writes != null
@@ -420,6 +422,14 @@ export function BlockLogDetails({ blockLog, threshold = DEFAULT_THRESHOLD, slowM
             : undefined}
           title={timing?.total_ms != null ? `Slow-payload limit ${formatSlowMs(slowMs)}` : undefined}
         />
+        {/* Only proving clients report a cluster time. */}
+        {clusterReportedProvingTimeMs != null && (
+          <MetricCard
+            label="Cluster Proving"
+            value={`${clusterReportedProvingTimeMs.toFixed(1)}ms`}
+            subValue="reported by cluster"
+          />
+        )}
         <MetricCard
           label="Gas Used"
           value={blockLog.block.gas_used != null ? formatGas(blockLog.block.gas_used) : 'N/A'}
@@ -428,6 +438,13 @@ export function BlockLogDetails({ blockLog, threshold = DEFAULT_THRESHOLD, slowM
           label="Transactions"
           value={blockLog.block.tx_count != null ? blockLog.block.tx_count.toString() : 'N/A'}
         />
+        {/* Only proving clients report these sizes. */}
+        {statelessInputSize != null && (
+          <MetricCard label="Stateless Input" value={formatBytes(statelessInputSize)} />
+        )}
+        {proofSize != null && (
+          <MetricCard label="Proof Size" value={formatBytes(proofSize)} />
+        )}
       </div>
 
       {/* Timing Breakdown — only shown when timing data exists */}

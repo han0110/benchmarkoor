@@ -62,7 +62,7 @@ function CopyButton({ text }: { text: string }) {
 
 // --- Entry generators ---
 
-const GENERAL_FILES = ['benchmarkoor.log', 'container.log', 'config.json', 'result.json'] as const
+const GENERAL_FILES = ['benchmarkoor.log', 'container.log', 'config.json', 'result.json', 'result.block-logs.json'] as const
 
 function buildGeneralEntries(runId: string): FileEntry[] {
   return GENERAL_FILES.map((filename) => ({

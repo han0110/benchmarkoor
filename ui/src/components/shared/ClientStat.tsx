@@ -38,7 +38,7 @@ export function ClientStat({ client, runId, rollbackStrategy }: ClientStatProps)
       <div className="flex items-end justify-between">
         <div>
           <p className={clsx('text-xs/5', colors.text, colors.darkText, 'opacity-70')}>
-            Run id
+            Instance
           </p>
           <p className={clsx('text-xs/5', colors.text, colors.darkText)}>
             {runId}

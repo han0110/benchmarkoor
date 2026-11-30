@@ -13,6 +13,7 @@ type Collector interface {
 	// When a log line with this blockHash is seen, it will be associated with the test.
 	// If the log already arrived (buffered in unmatched), it's immediately associated.
 	RegisterBlockHash(testName, blockHash string)
+	ReleaseBlockHash(testName, blockHash string)
 
 	// GetBlockLogs returns all captured block logs mapped by test name.
 	GetBlockLogs() map[string]json.RawMessage
@@ -42,6 +43,7 @@ type collector struct {
 	pendingHashes map[string]string          // blockHash -> testName (awaiting log)
 	blockLogs     map[string]json.RawMessage // testName -> payload (matched)
 	unmatched     map[string]json.RawMessage // blockHash -> payload (logs before registration)
+	queued        hashQueues                 // replays of a blockHash behind pendingHashes and unmatched
 
 	// Line buffering for the writer.
 	bufMu   sync.Mutex
@@ -61,7 +63,12 @@ func (c *collector) RegisterBlockHash(testName, blockHash string) {
 	if payload, ok := c.unmatched[blockHash]; ok {
 		c.blockLogs[testName] = payload
 		delete(c.unmatched, blockHash)
+		c.promoteUnmatched(blockHash)
 
+		return
+	}
+
+	if c.queuePending(testName, blockHash) {
 		return
 	}
 
@@ -155,8 +162,10 @@ func (w *collectorWriter) Write(p []byte) (n int, err error) {
 					// Match found: store payload and clean up.
 					w.collector.blockLogs[testName] = payload
 					delete(w.collector.pendingHashes, blockHash)
+					w.collector.promotePending(blockHash)
 				} else {
 					// No registration yet: buffer for late registration.
+					payload = w.collector.queueUnmatched(blockHash, payload)
 					w.collector.unmatched[blockHash] = payload
 				}
 				w.collector.mu.Unlock()

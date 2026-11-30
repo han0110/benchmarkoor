@@ -96,6 +96,7 @@ type LiveTestStats struct {
 // BlockLogCollector is an interface for capturing JSON payloads from client logs.
 type BlockLogCollector interface {
 	RegisterBlockHash(testName, blockHash string)
+	ReleaseBlockHash(testName, blockHash string)
 }
 
 // ExecuteOptions contains options for test execution.
@@ -951,7 +952,7 @@ func (e *executor) runStepLines(
 		if skipping {
 			drop := true
 
-			if strings.HasPrefix(method, "engine_newPayload") {
+			if jsonrpc.IsBlockPayloadMethod(method) {
 				if bn, ok := extractBlockNumber(line); ok && bn > opts.SkipUntilBlockNumber {
 					skipping = false
 					drop = false
@@ -975,10 +976,13 @@ func (e *executor) runStepLines(
 
 		rejection := lookupRejection(rejections, method, line)
 
-		// Register blockHash BEFORE the RPC call for engine_newPayload methods.
-		if captureBlockLogs && strings.HasPrefix(method, "engine_newPayload") &&
+		// Register blockHash BEFORE the RPC call for block payload methods.
+		var registeredBlockHash string
+
+		if captureBlockLogs && jsonrpc.IsBlockPayloadMethod(method) &&
 			opts.BlockLogCollector != nil && result != nil {
 			if blockHash, hashErr := extractBlockHash(line); hashErr == nil {
+				registeredBlockHash = blockHash
 				opts.BlockLogCollector.RegisterBlockHash(result.TestFile, blockHash)
 			}
 		}
@@ -1010,6 +1014,10 @@ func (e *executor) runStepLines(
 			consecutiveUnreachable++
 
 			if consecutiveUnreachable >= unreachableClientThreshold {
+				if registeredBlockHash != "" {
+					opts.BlockLogCollector.ReleaseBlockHash(result.TestFile, registeredBlockHash)
+				}
+
 				return fmt.Errorf(
 					"client at %s unreachable for %d consecutive calls (last: %w) — "+
 						"it has most likely exited; abandoning %q at line %d of %d",
@@ -1053,7 +1061,7 @@ func (e *executor) runStepLines(
 		// Non-newPayload methods are not retried. Neither is a payload the
 		// client must reject: a client remembers a bad block and answers a
 		// resend at once, so a retry would measure nothing.
-		if !succeeded && strings.HasPrefix(method, "engine_newPayload") && rejection == nil {
+		if !succeeded && jsonrpc.IsBlockPayloadMethod(method) && rejection == nil {
 			isSyncing := validationErr != nil && jsonrpc.IsSyncingError(validationErr)
 
 			switch {
@@ -1093,6 +1101,13 @@ func (e *executor) runStepLines(
 				"method": method,
 				"step":   stepName,
 			}).WithError(validationErr).Warn("Response validation failed")
+		}
+
+		// A block that was never proved prints no block log line, so release the
+		// registration. It would otherwise hold the queue for the block hash and
+		// take the line of a test that replays the same block.
+		if !succeeded && registeredBlockHash != "" {
+			opts.BlockLogCollector.ReleaseBlockHash(result.TestFile, registeredBlockHash)
 		}
 
 		if result != nil {

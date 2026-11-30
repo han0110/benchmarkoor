@@ -6,6 +6,7 @@ import { type CompareRun, type LabelMode, RUN_SLOTS, formatRunLabel } from './co
 import { formatTestNameLong } from '@/utils/eestName'
 import { useNameDisplayMode } from '@/hooks/useNameDisplayMode'
 import { getClientLogoUrl } from '@/utils/client-colors'
+import { isProvingRun, measuredTimeLabel, measuredTimeMs } from '@/utils/blockLogs'
 
 function useDarkMode() {
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'))
@@ -64,6 +65,7 @@ function buildUnifiedTestList(
 function buildBlockLogDataPoints(
   blockLogs: BlockLogs,
   unifiedTests: string[],
+  isProving: boolean,
 ): BlockLogDataPoint[] {
   const points: BlockLogDataPoint[] = []
   unifiedTests.forEach((testName, index) => {
@@ -73,7 +75,7 @@ function buildBlockLogDataPoints(
       testIndex: index + 1,
       testName,
       throughput: entry.throughput?.mgas_per_sec ?? 0,
-      executionMs: entry.timing?.execution_ms ?? 0,
+      executionMs: measuredTimeMs(entry, isProving),
       overheadMs: (entry.timing?.state_read_ms ?? 0) + (entry.timing?.state_hash_ms ?? 0) + (entry.timing?.commit_ms ?? 0),
       accountCacheHitRate: entry.cache?.account?.hit_rate ?? 0,
       storageCacheHitRate: entry.cache?.storage?.hit_rate ?? 0,
@@ -127,6 +129,10 @@ interface BlockLogsComparisonProps {
 
 export function BlockLogsComparison({ runs, blockLogsPerRun, blockLogsLoading, suiteTests, labelMode, testNameFilter }: BlockLogsComparisonProps) {
   const { mode: nameMode } = useNameDisplayMode()
+  // The compare page rejects a set mixing proving and executing runs, so one
+  // flag describes every run reaching these charts.
+  const isProving = useMemo(() => runs.some((run) => isProvingRun(run.config)), [runs])
+  const timeLabel = measuredTimeLabel(isProving)
   const isDark = useDarkMode()
   const [zoomRange, setZoomRange] = useState({ start: 0, end: 100 })
   const prevZoomRef = useRef(zoomRange)
@@ -144,8 +150,8 @@ export function BlockLogsComparison({ runs, blockLogsPerRun, blockLogsLoading, s
   )
 
   const pointsPerRun = useMemo(
-    () => blockLogsPerRun.map((bl) => (bl ? buildBlockLogDataPoints(bl, unifiedTests) : [])),
-    [blockLogsPerRun, unifiedTests],
+    () => blockLogsPerRun.map((bl) => (bl ? buildBlockLogDataPoints(bl, unifiedTests, isProving) : [])),
+    [blockLogsPerRun, unifiedTests, isProving],
   )
 
   const hasAnyData = blockLogsPerRun.some((bl) => bl !== null)
@@ -346,11 +352,16 @@ export function BlockLogsComparison({ runs, blockLogsPerRun, blockLogsLoading, s
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ChartSection title="Throughput (MGas/s)" option={chartOptions.throughput} onZoom={handleZoom} />
-        <ChartSection title="Execution Time (ms)" option={chartOptions.executionMs} onZoom={handleZoom} />
-        <ChartSection title="Overhead — State Read/Hash/Commit (ms)" option={chartOptions.overheadMs} onZoom={handleZoom} />
-        <ChartSection title="Account Cache Hit Rate (%)" option={chartOptions.accountCacheHitRate} onZoom={handleZoom} />
-        <ChartSection title="Storage Cache Hit Rate (%)" option={chartOptions.storageCacheHitRate} onZoom={handleZoom} />
-        <ChartSection title="Code Cache Hit Rate (%)" option={chartOptions.codeCacheHitRate} onZoom={handleZoom} />
+        <ChartSection title={`${timeLabel} Time (ms)`} option={chartOptions.executionMs} onZoom={handleZoom} />
+        {/* Proving runs report no overhead timing and no cache figures. */}
+        {!isProving && (
+          <>
+            <ChartSection title="Overhead — State Read/Hash/Commit (ms)" option={chartOptions.overheadMs} onZoom={handleZoom} />
+            <ChartSection title="Account Cache Hit Rate (%)" option={chartOptions.accountCacheHitRate} onZoom={handleZoom} />
+            <ChartSection title="Storage Cache Hit Rate (%)" option={chartOptions.storageCacheHitRate} onZoom={handleZoom} />
+            <ChartSection title="Code Cache Hit Rate (%)" option={chartOptions.codeCacheHitRate} onZoom={handleZoom} />
+          </>
+        )}
       </div>
 
       <p className="mt-4 text-center text-xs/5 text-gray-500 dark:text-gray-400">

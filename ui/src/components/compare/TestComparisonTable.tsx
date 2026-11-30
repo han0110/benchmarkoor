@@ -11,6 +11,7 @@ import { formatDuration } from '@/utils/format'
 import { type CompareRun, type LabelMode, RUN_SLOTS, formatRunLabel } from './constants'
 import { isRejectedOnly, payloadTimeNs } from './compareMetrics'
 import { getClientLogoUrl } from '@/utils/client-colors'
+import { isProvingRun, measuredTimeLabel, measuredTimeMs } from '@/utils/blockLogs'
 
 interface TestComparisonTableProps {
   runs: CompareRun[]
@@ -64,10 +65,10 @@ const BLOCK_LOG_METRICS: MetricTab[] = [
   { id: 'bl-code-cache', label: 'Code Cache HR', unit: '%', higherIsBetter: true, format: (v) => v.toFixed(1) },
 ]
 
-function extractBlockLogMetric(entry: BlockLogEntry, metricId: string): number | undefined {
+function extractBlockLogMetric(entry: BlockLogEntry, metricId: string, isProving: boolean): number | undefined {
   switch (metricId) {
     case 'bl-throughput': return entry.throughput?.mgas_per_sec ?? 0
-    case 'bl-execution': return entry.timing?.execution_ms ?? 0
+    case 'bl-execution': return measuredTimeMs(entry, isProving)
     case 'bl-overhead': return (entry.timing?.state_read_ms ?? 0) + (entry.timing?.state_hash_ms ?? 0) + (entry.timing?.commit_ms ?? 0)
     case 'bl-account-cache': return entry.cache?.account?.hit_rate ?? 0
     case 'bl-storage-cache': return entry.cache?.storage?.hit_rate ?? 0
@@ -158,16 +159,27 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
 
   const hasBlockLogs = blockLogsPerRun?.some((bl) => bl !== null) ?? false
 
+  // The compare page rejects a set mixing proving and executing runs, so one
+  // flag describes every run reaching this table.
+  const isProving = useMemo(() => runs.some((run) => isProvingRun(run.config)), [runs])
+  const timeLabel = measuredTimeLabel(isProving)
+
   const tabs: MetricTab[] = useMemo(() => {
     const base: MetricTab[] = [
       { id: 'mgas', label: 'MGas/s', unit: 'MGas/s', higherIsBetter: true, format: (v) => v >= 100 ? v.toFixed(0) : v.toFixed(2) },
       { id: 'duration', label: 'Duration', unit: 'time', higherIsBetter: false, format: formatDuration },
     ]
     if (hasBlockLogs) {
-      return [...base, ...BLOCK_LOG_METRICS]
+      // Proving runs report no overhead timing and no cache figures.
+      const blockLogTabs = isProving
+        ? BLOCK_LOG_METRICS.filter((metric) => metric.id === 'bl-throughput' || metric.id === 'bl-execution')
+        : BLOCK_LOG_METRICS
+      return [...base, ...blockLogTabs.map((metric) =>
+        metric.id === 'bl-execution' ? { ...metric, label: `${timeLabel} Time` } : metric
+      )]
     }
     return base
-  }, [hasBlockLogs])
+  }, [hasBlockLogs, isProving, timeLabel])
 
   const activeMetric = tabs.find((t) => t.id === activeTab) ?? tabs[0]
 
@@ -179,11 +191,15 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
     return map
   }, [suiteTests])
 
+  // The active tab can disappear when a run leaves the set, thus the values
+  // follow the resolved metric.
+  const metricId = activeMetric.id
+
   const comparedTests = useMemo(() => {
     const allTestNames = new Set<string>()
     // Both run metrics read the test results; every other tab reads the
     // block logs.
-    const isRunMetric = activeTab === 'mgas' || activeTab === 'duration'
+    const isRunMetric = metricId === 'mgas' || metricId === 'duration'
 
     if (isRunMetric) {
       for (const run of runs) {
@@ -211,7 +227,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
           const stats = entry ? getAggregatedStats(entry, stepFilter) : undefined
           // Total engine_newPayload time (or time to reject), in ns: the
           // same number the performance heatmap colours.
-          values.push(activeTab === 'mgas' ? calculateMGasPerSec(stats) : payloadTimeNs(stats))
+          values.push(metricId === 'mgas' ? calculateMGasPerSec(stats) : payloadTimeNs(stats))
           rejectedTimes.push(isRejectedOnly(stats) ? payloadTimeNs(stats) : undefined)
           if (order === 0 && entry) {
             order = parseInt(entry.dir, 10) || 0
@@ -221,7 +237,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
         for (let i = 0; i < runs.length; i++) {
           const bl = blockLogsPerRun?.[i]
           const entry = bl?.[name]
-          values.push(entry ? extractBlockLogMetric(entry, activeTab) : undefined)
+          values.push(entry ? extractBlockLogMetric(entry, metricId, isProving) : undefined)
         }
       }
 
@@ -246,7 +262,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
       tests.push({ name, order, gasUsed, values, avgValue, rejectedTimes })
     }
     return tests
-  }, [runs, suiteOrder, stepFilter, activeTab, blockLogsPerRun])
+  }, [runs, suiteOrder, stepFilter, metricId, blockLogsPerRun, isProving])
 
   const filteredTests = useMemo(() => {
     if (!testNameFilter) return comparedTests
@@ -322,7 +338,7 @@ export function TestComparisonTable({ runs, suiteTests, stepFilter, blockLogsPer
               title={tabTitle(tab.id)}
               className={clsx(
                 'shrink-0 border-b-2 px-3 py-2 text-xs/5 font-medium transition-colors',
-                activeTab === tab.id
+                metricId === tab.id
                   ? 'border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400'
                   : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-300',
               )}
