@@ -25,26 +25,12 @@ runner:
         url: http://${NODE2_IP}:9401/metrics
         labels: { node: node2 }
         device_ids: [0, 1, 2, 3]
-      - kind: dcgm-exporter
-        url: http://${NODE3_IP}:9401/metrics
-        labels: { node: node3 }
-        device_ids: [0, 1, 2, 3]
-      - kind: dcgm-exporter
-        url: http://${NODE4_IP}:9401/metrics
-        labels: { node: node4 }
-        device_ids: [0, 1, 2, 3]
       - kind: node-exporter
         url: http://${NODE1_IP}:9402/metrics
         labels: { node: node1 }
       - kind: node-exporter
         url: http://${NODE2_IP}:9402/metrics
         labels: { node: node2 }
-      - kind: node-exporter
-        url: http://${NODE3_IP}:9402/metrics
-        labels: { node: node3 }
-      - kind: node-exporter
-        url: http://${NODE4_IP}:9402/metrics
-        labels: { node: node4 }
 
   benchmark:
     results_dir: ./results
@@ -55,7 +41,7 @@ runner:
           name: "zkVM stateless validation, mainnet blocks 25950000-25957199"
       source:
         eest_fixtures:
-          r2_bucket_url: https://github.com/han0110/benchmarkoor/releases/download/mainnet-stateless-inputs-25950000-25959999-v21.0.1
+          r2_bucket_url: https://github.com/han0110/benchmarkoor/releases/download/mainnet-stateless-inputs-25950000-25959999-v21.0.7
           r2_bucket_starting_block: 25950000
           r2_bucket_blocks: 7200
           fixtures_subdir: blockchain_tests_engine
